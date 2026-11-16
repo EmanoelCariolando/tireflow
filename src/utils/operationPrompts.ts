@@ -24,9 +24,9 @@ export function formatCashPriceQuestion(): string {
 
 export function formatAdditionalTireQuestion(): string {
   return [
-    '➕ *ADICIONAR PNEU*',
-    '*Digite a medida do outro pneu:*',
-    'Ex.: *275 80 22.5*',
+    '➕ *ADICIONAR PRODUTO*',
+    '*Digite a medida do pneu ou o produto:*',
+    'Ex.: *275 80 22.5*, *bateria 60*, *camara*, *protetor*, *coberto*, *mt 17*',
   ].join('\n');
 }
 

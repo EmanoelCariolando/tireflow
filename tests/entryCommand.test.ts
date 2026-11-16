@@ -1,3 +1,4 @@
+import { formatAdditionalTireQuestion } from '../src/utils/operationPrompts.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Message } from 'whatsapp-web.js';
@@ -484,7 +485,7 @@ test('adds another tire and keeps the final confirmation compact', async () => {
     assert.equal(awaitingMeasure?.step, 'awaiting_additional_measure');
     assert.equal(
       replies.at(-1),
-      '➕ *ADICIONAR PNEU*\n*Digite a medida do outro pneu:*\nEx.: *275 80 22.5*'
+      formatAdditionalTireQuestion()
     );
 
     await handleEntryConversation(message, 'voltar');
@@ -532,7 +533,7 @@ test('adds another tire and keeps the final confirmation compact', async () => {
     assert.equal(getEntrySession(userId, chatId)?.step, 'awaiting_additional_measure');
     assert.equal(
       replies.at(-1),
-      '➕ *ADICIONAR PNEU*\n*Digite a medida do outro pneu:*\nEx.: *275 80 22.5*'
+      formatAdditionalTireQuestion()
     );
 
     saveEntrySession({
@@ -554,7 +555,7 @@ test('adds another tire and keeps the final confirmation compact', async () => {
     assert.equal(getEntrySession(userId, chatId)?.step, 'awaiting_additional_measure');
     assert.equal(
       replies.at(-1),
-      '➕ *ADICIONAR PNEU*\n*Digite a medida do outro pneu:*\nEx.: *275 80 22.5*'
+      formatAdditionalTireQuestion()
     );
 
     saveEntrySession({

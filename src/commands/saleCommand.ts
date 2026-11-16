@@ -43,12 +43,13 @@ import {
   parseConfirmationAction,
 } from '../utils/operationResponse.js';
 import { normalizeTireSize } from '../utils/normalizeTireSize.js';
+import { allocateAmountByWeights } from '../utils/saleAllocation.js';
+import { searchNonTireProductsForSale } from './saleProductSearch.js';
 import {
   findActiveProductsByReference,
   findAvailableProductsByReference,
 } from '../services/productService.js';
 import { formatProductChoiceQuestion, formatProductList } from './pneuCommand.js';
-import type { QueriedProduct } from '../utils/lastQueryStore.js';
 import { formatAdditionalTireQuestion, formatQuantityQuestion } from '../utils/operationPrompts.js';
 import { registerPendingSale } from '../services/pendingSaleService.js';
 import {
@@ -76,11 +77,14 @@ import {
   getReservedSaleQuantity as getReservedQuantity,
   getSaleItems,
   hasSaleDiscount as hasDiscount,
+  getItemDiscountInCents,
+  withSaleItems,
 } from '../utils/saleSessionHelpers.js';
 import {
   formatBossSaleNotification,
   formatCityHallQuestion,
   formatDiscountMenu,
+  formatDiscountItemMenu,
   formatDiscountPreview,
   formatDiscountValueQuestion,
   formatMethodForSentence,
@@ -214,7 +218,7 @@ export async function handleSaleConversation(message: Message, body: string): Pr
 
   if (
     normalizedBody === '0' &&
-    (session.step === 'awaiting_discount_type' || session.step === 'awaiting_discount_value')
+    (session.step === 'awaiting_discount_item' || session.step === 'awaiting_discount_type' || session.step === 'awaiting_discount_value')
   ) {
     await handleDiscountBackStep(message, session);
     return true;
@@ -273,6 +277,11 @@ export async function handleSaleConversation(message: Message, body: string): Pr
 
   if (session.step === 'awaiting_price_type') {
     await handlePriceTypeStep(message, session, normalizedBody);
+    return true;
+  }
+
+  if (session.step === 'awaiting_discount_item') {
+    await handleDiscountItemStep(message, session, normalizedBody);
     return true;
   }
 
@@ -382,13 +391,6 @@ async function handlePaymentStep(
   }
 
   if (isDiscountSelection(normalizedBody)) {
-    if (hasDiscount(session)) {
-      await message.reply(
-        `Um desconto já foi aplicado nesta venda.\n\n${formatPaymentMenu(session)}`
-      );
-      return;
-    }
-
     const items = getSaleItems(session);
     if (items.length === 0 || session.totalValue === undefined) {
       clearSaleSession(session.userId, session.chatId);
@@ -396,15 +398,26 @@ async function handlePaymentStep(
       return;
     }
 
-    const discountSession: SaleSession = {
+    // Desconto é por produto: só entram itens que ainda não receberam desconto.
+    const eligible = items.flatMap((item, index) => getItemDiscountInCents(item) === 0 ? [index] : []);
+    const legacyDiscount = hasDiscount(session) && eligible.length === items.length;
+    if (legacyDiscount || eligible.length === 0) {
+      await message.reply(
+        `${items.length === 1 || legacyDiscount ? 'Um desconto já foi aplicado nesta venda.' : 'Todos os itens desta venda já têm desconto.'}\n\n${formatPaymentMenu(session)}`
+      );
+      return;
+    }
+
+    const askItem = !session.pendingSaleId && eligible.length > 1;
+    saveSaleSession({
       ...session,
-      step: 'awaiting_discount_type',
+      step: askItem ? 'awaiting_discount_item' : 'awaiting_discount_type',
       paymentMethod: undefined,
       pendingDiscountType: undefined,
+      discountTargets: askItem ? undefined : eligible,
       updatedAt: Date.now(),
-    };
-    saveSaleSession(discountSession);
-    await message.reply(formatDiscountMenu());
+    });
+    await message.reply(askItem ? formatDiscountItemMenu(items, eligible) : formatDiscountMenu());
     return;
   }
 
@@ -503,7 +516,7 @@ async function handlePendingPriceStep(
     step: 'awaiting_payment',
     unitPrice: items.length === 1 ? totalValue / session.quantity : session.unitPrice,
     totalValue,
-    items: items.map((item, index) => ({ ...item, ...repricedItems[index]! })),
+    items: items.map((item, index) => ({ ...item, ...repricedItems[index]!, discountValue: undefined, discountPercent: undefined })),
     originalTotalValue: undefined,
     discountPercent: undefined,
     discountAmount: undefined,
@@ -623,49 +636,52 @@ async function handleAdditionalMeasureStep(
   const rawMeasure = body.trim().replace(/^pneu\s+/i, '');
   const normalizedMeasure = normalizeTireSize(rawMeasure);
 
-  if (!normalizedMeasure) {
-    await message.reply(
-      [
-        'Medida inválida.',
-        '',
-        'Digite outra medida ou *voltar* para manter os pneus anteriores.',
-      ].join('\n')
-    );
-    return;
-  }
-
-  let products: QueriedProduct[];
   try {
-    products = adjustAvailableProductsForCart(
-      await findAvailableProductsByReference(normalizedMeasure),
-      getSaleItems(session)
-    );
+    const special = await searchNonTireProductsForSale(body);
+    if (!special && !normalizedMeasure) {
+      await message.reply(
+        [
+          'Medida ou produto inválido.',
+          '',
+          'Digite a medida do pneu (ex.: *275 80 22.5*), *bateria 60*, *camara*, *protetor*, *coberto* ou *mt 17*.',
+          'Ou *voltar* para manter os itens anteriores.',
+        ].join('\n')
+      );
+      return;
+    }
+
+    const label = special?.label ?? normalizedMeasure!;
+    const found = special
+      ? special.products
+      : await findAvailableProductsByReference(normalizedMeasure!);
+    const products = adjustAvailableProductsForCart(found, getSaleItems(session));
 
     if (products.length === 0) {
-      const activeProducts = await findActiveProductsByReference(normalizedMeasure);
-      const hasDatabaseStock = activeProducts.some((product) => product.stock > 0);
+      const hasDatabaseStock = special
+        ? found.length > 0
+        : (await findActiveProductsByReference(normalizedMeasure!)).some((product) => product.stock > 0);
       await message.reply(
         hasDatabaseStock
-          ? `Todo o estoque disponível de ${normalizedMeasure} já está nesta compra.\n\nDigite outra medida ou *voltar*.`
-          : `Nenhum pneu disponível para ${normalizedMeasure}.\n\nDigite outra medida ou *voltar*.`
+          ? `Todo o estoque disponível de ${label} já está nesta compra.\n\nDigite outro produto ou *voltar*.`
+          : `Nenhum produto disponível para ${label}.\n\nDigite outro produto ou *voltar*.`
       );
       return;
     }
     saveSaleSession({
       ...session,
       step: 'awaiting_additional_item',
-      additionalMeasure: normalizedMeasure,
+      additionalMeasure: label,
       additionalProducts: products,
       additionalProduct: undefined,
       updatedAt: Date.now(),
     });
-    await message.reply(formatProductList(products, normalizedMeasure));
-    await message.reply(formatProductChoiceQuestion());
+    await message.reply(special ? special.format(products) : formatProductList(products, normalizedMeasure!));
+    await message.reply(formatProductChoiceQuestion(special ? products[0]?.category : undefined));
   } catch (error) {
     saveSaleSession({ ...session, step: 'awaiting_additional_measure',
       additionalMeasure: undefined, additionalProducts: undefined, additionalProduct: undefined });
-    console.error('[SALE] Error searching an additional tire:', error);
-    await message.reply('Ocorreu um erro ao buscar a medida. Tente novamente ou digite *voltar*.');
+    console.error('[SALE] Error searching an additional product:', error);
+    await message.reply('Ocorreu um erro na busca. Tente novamente ou digite *voltar*.');
   }
 }
 
@@ -847,6 +863,28 @@ async function handleDiscountTypeStep(
   await message.reply(formatDiscountValueQuestion(discountType));
 }
 
+async function handleDiscountItemStep(
+  message: Message,
+  session: SaleSession,
+  normalizedBody: string
+): Promise<void> {
+  const items = getSaleItems(session);
+  const eligible = items.flatMap((item, index) => getItemDiscountInCents(item) === 0 ? [index] : []);
+  const choice = /^\d+$/.test(normalizedBody) ? Number(normalizedBody) : NaN;
+  const targets = normalizedBody === 'todos' || choice === eligible.length + 1
+    ? eligible
+    : Number.isInteger(choice) && choice >= 1 && choice <= eligible.length
+      ? [eligible[choice - 1]!]
+      : null;
+  if (!targets) {
+    await message.reply(`❌ Opção inválida.\n\n${formatDiscountItemMenu(items, eligible)}`);
+    return;
+  }
+
+  saveSaleSession({ ...session, step: 'awaiting_discount_type', discountTargets: targets, updatedAt: Date.now() });
+  await message.reply(formatDiscountMenu());
+}
+
 async function handleDiscountValueStep(
   message: Message,
   session: SaleSession,
@@ -858,10 +896,9 @@ async function handleDiscountValueStep(
   }
 
   const items = getSaleItems(session);
-  const originalTotalInCents = items.reduce(
-    (total, item) => total + Math.round(item.totalValue * 100),
-    0
-  );
+  const targets = session.discountTargets ?? items.map((_, index) => index);
+  const baseInCents = targets.map((index) => Math.round(items[index]!.totalValue * 100));
+  const originalTotalInCents = baseInCents.reduce((total, value) => total + value, 0);
 
   if (items.length === 0 || originalTotalInCents <= 0 || !session.pendingDiscountType) {
     clearSaleSession(session.userId, session.chatId);
@@ -892,19 +929,21 @@ async function handleDiscountValueStep(
     return;
   }
 
-  const totalValue = (originalTotalInCents - discountInCents) / 100;
+  const shares = allocateAmountByWeights(discountInCents, baseInCents);
+  const discountedItems = items.map((item, index) => {
+    const position = targets.indexOf(index);
+    return position < 0 ? item : {
+      ...item,
+      discountValue: shares[position]! / 100,
+      discountPercent: session.pendingDiscountType === 'percent' ? discountPercent ?? undefined : undefined,
+    };
+  });
+  const priced = withSaleItems(session, discountedItems);
   const discountedSession: SaleSession = {
-    ...session,
+    ...priced,
     step: 'awaiting_discount_confirmation',
-    unitPrice: items.length === 1 ? totalValue / session.quantity : session.unitPrice,
-    totalValue,
-    originalTotalValue: originalTotalInCents / 100,
-    discountPercent: session.pendingDiscountType === 'percent'
-      ? discountPercent ?? undefined
-      : undefined,
-    discountAmount: session.pendingDiscountType === 'amount'
-      ? discountInCents / 100
-      : undefined,
+    unitPrice: items.length === 1 ? priced.totalValue! / session.quantity : session.unitPrice,
+    discountTargets: targets,
     updatedAt: Date.now(),
   };
   saveSaleSession(discountedSession);
@@ -930,6 +969,7 @@ async function handleDiscountBackStep(
     ...session,
     step: 'awaiting_payment',
     pendingDiscountType: undefined,
+    discountTargets: undefined,
     updatedAt: Date.now(),
   };
   saveSaleSession(nextSession);
@@ -950,15 +990,14 @@ async function handleDiscountConfirmationStep(
   }
 
   if (action === 'back') {
-    const items = getSaleItems(session);
+    const targets = session.discountTargets ?? [];
+    const items = getSaleItems(session).map((item, index) => targets.includes(index)
+      ? { ...item, discountValue: undefined, discountPercent: undefined }
+      : item);
     const nextSession: SaleSession = {
-      ...session,
+      ...withSaleItems(session, items),
       step: 'awaiting_discount_type',
       unitPrice: items.at(-1)?.unitPrice ?? session.unitPrice,
-      totalValue: session.originalTotalValue ?? session.totalValue,
-      originalTotalValue: undefined,
-      discountPercent: undefined,
-      discountAmount: undefined,
       pendingDiscountType: undefined,
       updatedAt: Date.now(),
     };
@@ -976,6 +1015,7 @@ async function handleDiscountConfirmationStep(
     ...session,
     step: 'awaiting_payment',
     pendingDiscountType: undefined,
+    discountTargets: undefined,
     updatedAt: Date.now(),
   };
   saveSaleSession(nextSession);

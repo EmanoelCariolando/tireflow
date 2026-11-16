@@ -33,6 +33,9 @@ export interface SaleItem {
   priceType: SalePriceType;
   unitPrice: number;
   totalValue: number;
+  /** Desconto deste item (R$ sobre totalValue, que é o valor de tabela). */
+  discountValue?: number;
+  discountPercent?: number;
 }
 
 export type SaleSessionStep =
@@ -41,6 +44,7 @@ export type SaleSessionStep =
   | 'awaiting_additional_measure'
   | 'awaiting_additional_item'
   | 'awaiting_additional_quantity'
+  | 'awaiting_discount_item'
   | 'awaiting_discount_type'
   | 'awaiting_discount_value'
   | 'awaiting_discount_confirmation'
@@ -76,6 +80,8 @@ export interface SaleSession {
   discountPercent?: number;
   discountAmount?: number;
   pendingDiscountType?: 'percent' | 'amount';
+  /** Índices dos itens que receberão o desconto em andamento. */
+  discountTargets?: number[];
   originalTotalValue?: number;
   paymentMethod?: PaymentMethod;
   mixedPaymentMethods?: MixedPaymentMethod[];

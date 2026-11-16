@@ -16,17 +16,28 @@ export function hasSaleDiscount(session: SaleSession): boolean {
   );
 }
 
-export function getSaleDiscountInCents(
-  session: SaleSession,
-  originalTotalInCents: number
-): number {
-  if (session.discountPercent !== undefined && session.discountPercent > 0) {
-    return Math.round(originalTotalInCents * session.discountPercent / 100);
-  }
-  if (session.discountAmount !== undefined && session.discountAmount > 0) {
-    return Math.round(session.discountAmount * 100);
-  }
-  return 0;
+export function getItemDiscountInCents(item: SaleItem): number {
+  return Math.round((item.discountValue ?? 0) * 100);
+}
+
+export function getItemNetTotalInCents(item: SaleItem): number {
+  return Math.round(item.totalValue * 100) - getItemDiscountInCents(item);
+}
+
+/** Recalcula os totais da venda a partir dos descontos de cada item. */
+export function withSaleItems(session: SaleSession, items: SaleItem[]): SaleSession {
+  const originalInCents = items.reduce((total, item) => total + Math.round(item.totalValue * 100), 0);
+  const discountInCents = items.reduce((total, item) => total + getItemDiscountInCents(item), 0);
+  const samePercent = items.every((item) => item.discountPercent !== undefined &&
+    item.discountPercent === items[0]?.discountPercent);
+  return {
+    ...session,
+    items,
+    totalValue: (originalInCents - discountInCents) / 100,
+    originalTotalValue: discountInCents > 0 ? originalInCents / 100 : undefined,
+    discountPercent: discountInCents > 0 && samePercent ? items[0]!.discountPercent : undefined,
+    discountAmount: discountInCents > 0 && !samePercent ? discountInCents / 100 : undefined,
+  };
 }
 
 export function appendPricedSaleItem(
@@ -50,24 +61,11 @@ export function appendPricedSaleItem(
     totalValue: session.quantity * unitPrice,
   };
   const items = [...getExplicitSaleItems(session), newItem];
-  const originalTotalInCents = items.reduce(
-    (total, item) => total + Math.round(item.totalValue * 100),
-    0
-  );
-  const discountInCents = getSaleDiscountInCents(session, originalTotalInCents);
-  const totalValue = (originalTotalInCents - discountInCents) / 100;
   const sharedPriceType = items.every((item) => item.priceType === items[0]?.priceType)
     ? items[0]?.priceType
     : undefined;
 
-  return {
-    ...session,
-    items,
-    priceType: sharedPriceType,
-    unitPrice,
-    totalValue,
-    originalTotalValue: hasSaleDiscount(session) ? originalTotalInCents / 100 : undefined,
-  };
+  return { ...withSaleItems(session, items), priceType: sharedPriceType, unitPrice };
 }
 
 export function getExplicitSaleItems(session: SaleSession): SaleItem[] {
@@ -123,7 +121,7 @@ export function adjustAvailableProductsForSaleCart(
 
 export function buildPersistedSaleItems(session: SaleSession): PersistedSaleItem[] {
   const items = getSaleItems(session);
-  const baseTotalsInCents = items.map((item) => Math.round(item.totalValue * 100));
+  const baseTotalsInCents = items.map(getItemNetTotalInCents);
   const allocatedTotalsInCents = allocateAmountByWeights(
     Math.round((session.totalValue ?? 0) * 100),
     baseTotalsInCents

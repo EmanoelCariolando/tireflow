@@ -16,6 +16,7 @@ import {
   getExplicitSaleItems,
   getSaleItems,
   hasSaleDiscount,
+  getItemDiscountInCents,
 } from '../utils/saleSessionHelpers.js';
 import { TRANSFER_PAYMENT_ENABLED } from './saleParsers.js';
 
@@ -75,7 +76,7 @@ export function formatPaymentMenu(session?: SaleSession): string {
     ...(resolvingPendingSale
       ? ['7️⃣ *Alterar preço*']
       : [
-          '7️⃣ *Adicionar outro pneu*',
+          '7️⃣ *Adicionar produto*',
           '8️⃣ *Pendência*',
           ...(TRANSFER_PAYMENT_ENABLED ? ['9️⃣ *Transferência*'] : []),
         ]),
@@ -87,6 +88,16 @@ export function formatDiscountMenu(): string {
     '🏷️ *DESCONTO*',
     '1️⃣ *Desconto %*',
     '2️⃣ *Desconto R$*',
+    '0️⃣ Voltar',
+  ].join('\n');
+}
+
+export function formatDiscountItemMenu(items: SaleItem[], eligible: number[]): string {
+  return [
+    '🏷️ *DESCONTO — QUAL PRODUTO?*',
+    ...eligible.map((index, position) =>
+      `${position + 1}️⃣ ${getProductIcon(items[index]!.category)} *${items[index]!.reference} — ${items[index]!.description}* (${formatCurrency(items[index]!.totalValue)})`),
+    `${eligible.length + 1}️⃣ *Todos os produtos*`,
     '0️⃣ Voltar',
   ].join('\n');
 }
@@ -193,6 +204,24 @@ function formatInvoiceLines(
 }
 
 export function formatDiscountPreview(session: SaleSession): string {
+  const items = getSaleItems(session);
+  const targets = (session.discountTargets ?? items.map((_, index) => index)).map((index) => items[index]!);
+  if (targets.length < items.length) {
+    const base = targets.reduce((total, item) => total + item.totalValue, 0);
+    const discountValue = targets.reduce((total, item) => total + getItemDiscountInCents(item), 0) / 100;
+    const percents = new Set(targets.map((item) => item.discountPercent));
+    const percent = percents.size === 1 ? [...percents][0] : undefined;
+    return formatOperationConfirmation('🏷️ *DESCONTO — CONFIRMAR*', [
+      targets.map((item) => `${getProductIcon(item.category)} *${item.reference} — ${item.description}*`),
+      [percent
+        ? `🏷️ Desconto: *${percent}%* | Economia: *${formatCurrency(discountValue)}*`
+        : `🏷️ Desconto: *${formatCurrency(discountValue)}*`],
+      [
+        `💰 Produto: ${formatCurrency(base)} → *${formatCurrency(base - discountValue)}*`,
+        `🧾 Total da venda: *${formatCurrency(session.totalValue ?? 0)}*`,
+      ],
+    ]);
+  }
   const originalTotal = session.originalTotalValue ?? 0;
   const discountValue = originalTotal - (session.totalValue ?? 0);
   return formatOperationConfirmation('🏷️ *DESCONTO — CONFIRMAR*', [
@@ -359,7 +388,7 @@ function formatConfirmationSaleItemLines(items: SaleItem[], session?: SaleSessio
   const displayedTotals = session ? getDisplayedItemTotals(items, session) : items.map((item) => item.totalValue);
   return items.flatMap((item, index) => [
     `${index + 1}. ${getProductIcon(item.category)} *${item.reference} — ${item.description}*`,
-    `📤 *${item.quantity} un.* | 💰 *${formatCurrency(displayedTotals[index] ?? item.totalValue)}*`,
+    `📤 *${item.quantity} un.* | 💰 *${formatCurrency(displayedTotals[index] ?? item.totalValue)}*${getItemDiscountInCents(item) > 0 ? ' 🏷️' : ''}`,
     ...(index < items.length - 1 ? [''] : []),
   ]);
 }
@@ -367,7 +396,7 @@ function formatConfirmationSaleItemLines(items: SaleItem[], session?: SaleSessio
 function getDisplayedItemTotals(items: SaleItem[], session: SaleSession): number[] {
   return session.pendingPriceChanged
     ? buildPersistedSaleItems(session).map((item) => item.totalValue)
-    : items.map((item) => item.totalValue);
+    : items.map((item) => item.totalValue - getItemDiscountInCents(item) / 100);
 }
 
 function formatCompactPaymentLines(session: SaleSession): string[] {

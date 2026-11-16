@@ -1,3 +1,4 @@
+import { formatAdditionalTireQuestion } from '../src/utils/operationPrompts.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Message } from 'whatsapp-web.js';
@@ -131,7 +132,7 @@ test('option 7 keeps the current purchase and asks directly for another measure'
   assert.equal(getSaleSession(session.userId, session.chatId)?.step, 'awaiting_additional_measure');
   assert.equal(
     replies.at(-1),
-    '➕ *ADICIONAR PNEU*\n*Digite a medida do outro pneu:*\nEx.: *275 80 22.5*'
+    formatAdditionalTireQuestion()
   );
   await handleSaleConversation(message, 'voltar');
   const returnedSale = getSaleSession(session.userId, session.chatId);
@@ -217,6 +218,7 @@ test('applies the discount when cart items use different price types', async () 
   } as unknown as Message;
 
   await handleSaleConversation(message, '6');
+  await handleSaleConversation(message, '3');
   await handleSaleConversation(message, '1');
   await handleSaleConversation(message, '3');
   const discounted = getSaleSession(ids.userId, ids.chatId);

@@ -89,6 +89,7 @@ export function isAddItemSelection(value: string): boolean {
   return (
     normalized === '7' ||
     normalized === 'adicionar outro pneu' ||
+    normalized === 'adicionar produto' ||
     normalized === 'outro pneu' ||
     normalized === 'vender mais'
   );
