@@ -11,9 +11,11 @@ import { getMessageChatId, getMessageUserId, getSerializedMessageId } from '../u
 import { clearFinancialSession, getFinancialSession, saveFinancialSession, type FinancialAction } from '../utils/financialSessionStore.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { parseConfirmationAction } from '../utils/operationResponse.js';
+import { handleReversalFlow, REVERSAL_DATE_QUESTION } from './reversalConversation.js';
 
 const HELP = [
   '📒 *FINANCEIRO — ADMINISTRADOR*',
+  'Buscar venda pela data: *estorno* ou *estorno DD/MM/AAAA*; depois selecione a venda pelo número.',
   'Consultar itens: *estorno #V-000001*',
   'Estorno total sem retorno ao estoque: *estorno #V-000001 total motivo: cancelamento*',
   'Parcial: *estorno #V-000001 itens 1:2:1 motivo: devolução parcial*',
@@ -44,7 +46,12 @@ export async function handleFinancialCommand(message: Message, body: string): Pr
     let action: FinancialAction | undefined;
     let preview = '';
     let match: RegExpMatchArray | null;
-    if ((match = body.match(/^fechar\s+m[eê]s\s+(\S+)$/i))) {
+    if ((match = body.trim().match(/^estorno(?:\s+(\d{2}\/\d{2}\/\d{4}))?$/i))) {
+      saveFinancialSession(userId, chatId, { kind: 'reversal_flow', flow: { step: 'date' } });
+      if (match[1]) await handleReversalFlow(message, match[1], { step: 'date' });
+      else await message.reply(REVERSAL_DATE_QUESTION);
+      return;
+    } else if ((match = body.match(/^fechar\s+m[eê]s\s+(\S+)$/i))) {
       const period = periodKey(match[1]);
       const closing = await previewFinancialClosing(userId, period);
       action = { kind: 'close', period, hash: closing.hash };
@@ -109,6 +116,10 @@ export async function handleFinancialConversation(message: Message, body: string
   if (!action) return false;
   try {
     await assertFinancialAdministrator(userId);
+    if (action.kind === 'reversal_flow') {
+      await handleReversalFlow(message, body, action.flow);
+      return true;
+    }
     const confirmation = parseConfirmationAction(body.trim().toLowerCase());
     if (confirmation === 'cancel' || confirmation === 'back') {
       clearFinancialSession(userId, chatId);
@@ -146,6 +157,10 @@ export async function handleFinancialConversation(message: Message, body: string
     if (error instanceof FinancialOperationError) {
       clearFinancialSession(userId, chatId);
       await message.reply(error.message);
+    } else if (action.kind === 'reversal_flow') {
+      saveFinancialSession(userId, chatId, action);
+      console.error('[FINANCIAL] Reversal search failed; no financial operation was submitted.');
+      await runPostCommitTask('reversal search retry notice', () => message.reply('Não foi possível continuar a consulta. Envie sua resposta novamente ou digite *cancelar*.'));
     } else {
       console.error('[FINANCIAL] Operation failed; retaining its operation key for a safe retry.');
       await runPostCommitTask('financial retry notice', () => message.reply('Não foi possível confirmar o resultado. Envie *confirmar* novamente para conferir a mesma operação, sem iniciar outra.'));

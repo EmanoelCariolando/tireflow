@@ -21,6 +21,8 @@ export interface EnvConfig {
   bossPrivateNumber: string;
   ownerPhone: string;
   dailyReportTime: string;
+  dailyTipsEnabled: boolean;
+  dailyTipsTimes: string[];
   monthlyReportTime: string;
   monthlyCommissionPercent: number;
   allowPrivateTestMode: boolean;
@@ -47,6 +49,11 @@ function isValidPhone(value: string): boolean {
 function isValidDailyTime(value: string): boolean {
   const match = value.match(/^(\d{2}):(\d{2})$/);
   return Boolean(match && Number(match[1]) <= 23 && Number(match[2]) <= 59);
+}
+
+function parseDailyTipsTimes(value = ''): string[] | null {
+  const times = (value.trim() || '08:30,14:00').split(',').map((time) => time.trim());
+  return times.length === 2 && times[0] !== times[1] && times.every(isValidDailyTime) ? times : null;
 }
 
 /** Returns configuration errors without ever including configured values. */
@@ -99,10 +106,15 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): string[] {
     errors.push('DAILY_REPORT_TIME: horário inválido; use HH:mm');
   }
 
+  if (!parseDailyTipsTimes(source.DAILY_TIPS_TIMES)) {
+    errors.push('DAILY_TIPS_TIMES: use dois horários diferentes no formato HH:mm, separados por vírgula');
+  }
+
   for (const booleanVariable of [
     'WHATSAPP_DEBUG',
     'WHATSAPP_HEADLESS',
     'INVENTORY_LOCATIONS_ENABLED',
+    'DAILY_TIPS_ENABLED',
     'LOG_TO_CONSOLE',
   ] as const) {
     const value = source[booleanVariable]?.trim().toLowerCase();
@@ -189,6 +201,8 @@ export const env: EnvConfig = {
   bossPrivateNumber: process.env.BOSS_PRIVATE_NUMBER || '',
   ownerPhone: process.env.OWNER_PHONE || '',
   dailyReportTime: process.env.DAILY_REPORT_TIME || '',
+  dailyTipsEnabled: process.env.DAILY_TIPS_ENABLED?.trim().toLowerCase() === 'true',
+  dailyTipsTimes: parseDailyTipsTimes(process.env.DAILY_TIPS_TIMES) ?? [],
   monthlyReportTime: process.env.MONTHLY_REPORT_TIME || '',
   monthlyCommissionPercent: Number(process.env.MONTHLY_COMMISSION_PERCENT || 0),
   allowPrivateTestMode: process.env.ALLOW_PRIVATE_TEST_MODE?.trim().toLowerCase() === 'true',

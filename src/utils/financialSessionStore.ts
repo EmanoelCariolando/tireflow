@@ -1,7 +1,14 @@
-import type { ReversalRequest, ReturnRequest } from '../services/financialService.js';
+import type { ReversalRequest, ReversalSelection, ReturnRequest } from '../services/financialService.js';
 import { EMPLOYEE_SESSION_TTL_MS } from './employeeSessionDuration.js';
 
+export type ReversalFlow =
+  | { step: 'date' }
+  | { step: 'sale'; saleCodes: string[] }
+  | { step: 'items'; request: ReversalRequest; available: ReversalSelection[] }
+  | { step: 'return' | 'reason'; request: ReversalRequest & { selections: ReversalSelection[] } };
+
 export type FinancialAction =
+  | { kind: 'reversal_flow'; flow: ReversalFlow }
   | { kind: 'reversal'; request: ReversalRequest }
   | { kind: 'return'; request: ReturnRequest }
   | { kind: 'close'; period: string; hash: string }

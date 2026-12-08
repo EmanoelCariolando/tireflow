@@ -52,6 +52,7 @@ import {
 import { formatProductChoiceQuestion, formatProductList } from './pneuCommand.js';
 import { formatAdditionalTireQuestion, formatQuantityQuestion } from '../utils/operationPrompts.js';
 import { registerPendingSale } from '../services/pendingSaleService.js';
+import { sendPendingSaleEmployeeReminder } from '../services/pendingSaleEmployeeNotification.js';
 import {
   formatPendingAssigneeQuestion,
   formatPendingSaleConfirmation,
@@ -1455,6 +1456,9 @@ async function handleConfirmationStep(
         discountAmount: session.discountAmount,
       });
       const confirmation = formatPendingSaleRegistered(pendingSale);
+      void runPostCommitTask('pending sale employee notification', () =>
+        sendPendingSaleEmployeeReminder(pendingSale.assignedTo, { pendingSaleId: pendingSale.id })
+      );
       await Promise.all([
         runPostCommitTask('pending sale group confirmation', () => message.reply(confirmation)),
         runPostCommitTask('pending sale boss notification', () =>

@@ -1,14 +1,16 @@
+import { join } from 'node:path';
 import { whatsappClient, initializeWhatsAppClient, startWhatsAppClient, stopWhatsAppClient } from './whatsapp/client.js';
 import { handleIncomingMessage } from './whatsapp/messageHandler.js';
 import { startDailyReportScheduler, stopDailyReportScheduler } from './services/dailyReportScheduler.js';
 import { startMonthlyReportScheduler, stopMonthlyReportScheduler } from './services/monthlyReportScheduler.js';
+import { startDailyTipsScheduler, stopDailyTipsScheduler } from './services/dailyTipsScheduler.js';
 import { warmUpNotificationTargets } from './services/notificationService.js';
 import env from './config/env.js';
-import { PROJECT_ROOT } from './config/appPaths.js';
+import { CONTROL_UPDATE_PENDING_FILE, PROJECT_ROOT } from './config/appPaths.js';
 import { disconnectPrisma } from './database/prisma.js';
 import { installStructuredLogging } from './services/logger.js';
 import { runStartupChecks } from './services/startupService.js';
-import { acquireDatabaseMaintenanceLock } from './database/maintenanceLock.js';
+import { acquireDatabaseMaintenanceLock, exists } from './database/maintenanceLock.js';
 import { resolveSqliteDatabasePath } from './database/databasePath.js';
 import { startHealthMonitor, stopHealthMonitor } from './services/healthService.js';
 import { startPairingBridge } from './control/pairingBridge.js';
@@ -70,6 +72,9 @@ async function main(): Promise<void> {
   console.log('========================================\n');
 
   try {
+    if (await exists(join(PROJECT_ROOT, CONTROL_UPDATE_PENDING_FILE))) {
+      throw new Error('Atualização interrompida. Valide a instalação e o backup antes de iniciar o bot.');
+    }
     releaseDatabaseLock = await acquireDatabaseMaintenanceLock(resolveSqliteDatabasePath());
     // 1. Refuse to start with an incomplete installation.
     await runStartupChecks();
@@ -102,6 +107,7 @@ async function main(): Promise<void> {
     startDailyReportScheduler();
     startMonthlyReportScheduler();
     startPendingSaleReminderScheduler();
+    startDailyTipsScheduler();
     startHealthMonitor();
     scheduleStartupRecoveryReset();
 
@@ -124,6 +130,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     stopDailyReportScheduler();
     stopMonthlyReportScheduler();
     stopPendingSaleReminderScheduler();
+    stopDailyTipsScheduler();
     stopHealthMonitor();
     await stopWhatsAppClient();
   } catch (error) {

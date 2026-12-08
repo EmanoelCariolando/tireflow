@@ -4,10 +4,10 @@ import path from 'node:path';
 import type { ControlConfig } from './config.js';
 import { ControlError } from './server.js';
 
-export type CommandRunner = (file: string, args: string[], timeout?: number) => Promise<string>;
+export type CommandRunner = (file: string, args: string[], timeout?: number, cwd?: string) => Promise<string>;
 const executeFile = promisify(execFile);
-export const runCommand: CommandRunner = async (file, args, timeout = 75000) => {
-  const { stdout } = await executeFile(file, args, { timeout, maxBuffer: 262144, windowsHide: true, shell: false, encoding: 'utf8' });
+export const runCommand: CommandRunner = async (file, args, timeout = 75000, cwd) => {
+  const { stdout } = await executeFile(file, args, { timeout, cwd, maxBuffer: 262144, windowsHide: true, shell: false, encoding: 'utf8' });
   return stdout;
 };
 
@@ -72,7 +72,7 @@ export interface BackupStatus {
 
 export async function backupOperation(root: string, action: 'inspect' | 'create', run: CommandRunner = runCommand): Promise<BackupStatus> {
   // Killing a creator would bypass the existing backup lock's finally block.
-  const output = await run(process.execPath, [path.join(root, 'dist', 'control', 'backupTask.js'), action], action === 'create' ? 0 : 120000);
+  const output = await run(process.execPath, [path.join(root, 'dist', 'control', 'backupTask.js'), action], action === 'create' ? 0 : 120000, root);
   const value = JSON.parse(output.trim()) as BackupStatus;
   if (!['verified', 'failed', 'unavailable'].includes(value.verification) ||
     ![value.createdAt, value.verifiedAt].every(date => date === null || (typeof date === 'string' && Number.isFinite(Date.parse(date)))) ||

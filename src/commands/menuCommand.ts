@@ -36,8 +36,10 @@ import {
 import { handleMonthlyInventoryReportCommand, handleCurrentStockReportCommand } from './monthlyInventoryReportCommand.js';
 import { handleMonthlyCommissionReportCommand } from './monthlyCommissionReportCommand.js';
 import { formatSimilarProductSearchHelp } from './productSearchHelp.js';
+import { handleFinancialCommand } from './financialCommand.js';
+import { assertFinancialAdministrator, FinancialOperationError } from '../services/financialService.js';
 
-const MENU_TEXT = [
+const MENU_OPTIONS = [
   '🤖 *TIREFLOW — MENU*',
   '',
   '1️⃣ Relatório de hoje',
@@ -46,9 +48,7 @@ const MENU_TEXT = [
   '4️⃣ Relatório mensal (PDF)',
   '5️⃣ Relatório de comissões',
   '6️⃣ Pneus em estoque atual (PDF)',
-  '',
-  'Responda: *1*, *2*, *3*, *4*, *5* ou *6*',
-].join('\n');
+];
 
 interface MenuCommandDependencies {
   handleMonthlyInventoryReport(message: Message): Promise<void>;
@@ -127,8 +127,21 @@ export async function handleMenuCommand(message: Message): Promise<void> {
   const userId = getMessageUserId(message);
   const chatId = getMessageChatId(message);
   clearAllOperationSessions(userId, chatId);
+  let canReverseSales = false;
+  try {
+    await assertFinancialAdministrator(userId);
+    canReverseSales = true;
+  } catch (error) {
+    if (!(error instanceof FinancialOperationError)) {
+      console.warn('[MENU] Could not verify access to sale reversals.');
+    }
+  }
+  const options = canReverseSales ? [...MENU_OPTIONS, '7️⃣ Estornar venda'] : MENU_OPTIONS;
+  const instructions = canReverseSales
+    ? 'Responda com o número da opção.'
+    : 'Responda: *1*, *2*, *3*, *4*, *5* ou *6*';
   saveMenuSession(userId, chatId);
-  await message.reply(MENU_TEXT);
+  await message.reply([...options, '', instructions].join('\n'));
 }
 
 export async function handleMenuSelection(
@@ -145,8 +158,14 @@ export async function handleMenuSelection(
     return false;
   }
 
-  if (!['1', '2', '3', '4', '5', '6'].includes(selection)) {
+  if (!['1', '2', '3', '4', '5', '6', '7'].includes(selection)) {
     return false;
+  }
+
+  if (selection === '7') {
+    clearMenuSession(userId, chatId);
+    await handleFinancialCommand(message, 'estorno');
+    return true;
   }
 
   if (selection === '1') {

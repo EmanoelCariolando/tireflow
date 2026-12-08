@@ -12,13 +12,8 @@ o NSSM existente. Não abre acesso pela rede e não precisa de framework web.
   temporária, sem abrir o banco operacional. Verificação de SQLite, fotos e schema.
 - Logs incrementais, somente leitura, filtros e limite de 300 eventos.
 - Espaço para o QR atual do WhatsApp, com substituição automática e limpeza ao conectar.
-- Consulta manual da branch GitHub HTTPS; nenhuma atualização automática.
-
-**A aplicação de atualizações está bloqueada nesta entrega.** Nome do serviço,
-branch de produção, política de migrations e estratégia de recuperação ainda
-precisam ser confirmados pelo responsável. O painel não instala dependências,
-altera Git, migra banco ou restaura dados. Não existe endpoint para contornar esse
-bloqueio. A etapa de aplicação e recuperação de código permanece pendente.
+- Consulta ao GitHub por HTTPS e instalação confirmada do commit apresentado,
+  com backup verificado, compilação e migração antes de iniciar o bot.
 
 ## Preparação inicial
 
@@ -75,8 +70,10 @@ ignorado pelo Git. Exemplo de formato, **substitua os nomes** antes de usar:
 }
 ```
 
-Pode deixar `serviceName` e `productionBranch` como `null` para abrir o painel sem
-configurar os controles. A porta deve estar entre 1024 e 65535. O bind é sempre
+Com `serviceName` como `null`, o painel abre para consulta, sem controlar o serviço.
+Com `productionBranch` como `null`, ele usa a branch padrão registrada no clone
+Git (`origin/HEAD`). Defina a branch explicitamente se o clone não tiver essa referência
+ou se a instalação acompanhar outra branch. A porta deve estar entre 1024 e 65535. O bind é sempre
 `127.0.0.1`; não há opção de endereço externo. Não adicione regra de firewall,
 proxy público, túnel ou acesso remoto. Use uma porta por instalação/filial.
 
@@ -188,8 +185,37 @@ cada 20 segundos. Esse código não autentica uma conta WhatsApp. **Parar** apag
 demonstração. Os auxiliares do laboratório ficam em `tmp`, fora do versionamento.
 
 A versão é o `package.json`, acompanhada pelo commit quando houver Git. A data da
-última instalação fica `Não disponível`: a instalação existente não registra essa
-data e a data de um commit não comprova quando foi instalado.
+última atualização é registrada após uma instalação bem-sucedida pelo painel.
+
+## Atualizar pelo painel geral
+
+A primeira instalação desta versão do painel é manual. Na pasta da unidade, pare o
+bot e crie um backup verificado com `npm.cmd run backup` **antes de baixar o código**.
+Depois de baixar os commits publicados, execute `npm.cmd ci`, `npm.cmd run prisma:generate`,
+`npm.cmd run build`, `npm.cmd run prisma:migrate:deploy` e `npm.cmd run check:runtime`.
+Inicie o bot e reinicie o processo do painel para carregar o botão. Cada painel trabalha
+na própria pasta, com o serviço NSSM, branch e origem Git daquela instalação.
+
+1. Em **Verificar atualização**, confira o commit encontrado. A instalação deve estar
+   na branch consultada, com arquivos versionados limpos e o GitHub acessível à conta
+   que executa o painel. A conta deve poder controlar o NSSM e usar o npm do Node instalado.
+2. Clique em **Fazer backup e atualizar** e confirme o commit. O painel confere se o
+   commit continua disponível e se o histórico pode avançar sem merge ou reset.
+3. O painel para o bot se estiver online e cria um backup verificado do banco e das fotos.
+   Depois aplica o commit, instala as dependências pelo lockfile, gera o Prisma Client,
+   compila, migra e valida a instalação. Se o bot já estava parado, permanece parado.
+4. Após a conclusão, confira o estado do bot e a conexão com o WhatsApp. Reinicie o
+   processo do painel para carregar eventuais mudanças nos controles e na interface.
+
+Se a tentativa falhar antes de alterar o código, o painel procura restabelecer o estado
+anterior do serviço. Depois de uma alteração parcial, ele guarda o commit original,
+o destino e o horário do backup em `data/control-update-pending.json`. O painel bloqueia
+nova atualização e criação de backup. O bot também verifica esse marcador ao iniciar,
+inclusive se o Windows tentar religá-lo após um reinício do servidor.
+Em manutenção, preserve o backup, confira a etapa informada pelo painel e conclua a
+instalação ou restaure usando uma versão compatível com o backup. Retire o marcador
+somente depois de validar código, dependências e banco. Mantenha a configuração `.env`
+da unidade em sua pasta e coordene operações por terminal ou tarefas agendadas.
 
 A primeira consulta de backup e as seguintes, espaçadas em pelo menos cinco
 minutos, verificam a cópia mais recente. A operação ocupa o bloqueio administrativo
@@ -220,7 +246,7 @@ tem limite de dois minutos, pois não adquire o bloqueio de criação.
 
 ## Limites e validação
 
-O bloqueio serializa controles, backups e consulta de atualização deste painel.
+O bloqueio serializa controles, backups, consultas e instalação deste painel.
 Os bloqueios de banco e backup já existentes continuam atuando nos workers.
 Operações externas por terminal, NSSM ou agendador precisam ser coordenadas com
 o responsável; o painel não assume controle desses operadores.

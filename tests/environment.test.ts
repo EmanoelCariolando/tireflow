@@ -24,6 +24,15 @@ test('accepts a complete production environment without exposing values', () => 
   assert.deepEqual(validateEnvironment(validEnvironment()), []);
 });
 
+test('validates the optional daily tips flag and two distinct local times', () => {
+  const source = { ...validEnvironment(), DAILY_TIPS_ENABLED: 'true', DAILY_TIPS_TIMES: '10:30, 15:45' };
+  assert.deepEqual(validateEnvironment(source), []);
+  for (const times of ['08:30', '08:30,08:30', '25:30,14:00', '08:30,14:00,16:00']) {
+    assert.ok(validateEnvironment({ ...source, DAILY_TIPS_TIMES: times }).some(error => error.startsWith('DAILY_TIPS_TIMES:')));
+  }
+  assert.ok(validateEnvironment({ ...source, DAILY_TIPS_ENABLED: 'sim' }).some(error => error.startsWith('DAILY_TIPS_ENABLED:')));
+});
+
 test('reports every missing required variable by name', () => {
   const errors = validateEnvironment({});
   for (const variableName of [

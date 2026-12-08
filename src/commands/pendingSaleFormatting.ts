@@ -135,6 +135,32 @@ export function getPendingMentionIds(pendingSales: PendingSaleWithDetails[]): st
   return uniqueAssignees(pendingSales).map((assignee) => assignee.phone);
 }
 
+const privateReminderDate = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit',
+});
+const privateReminderTime = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit',
+});
+
+export function formatPrivatePendingReminder(
+  assigneeName: string,
+  pendingSales: PendingSaleWithDetails[],
+  groupName: string
+): string {
+  const count = pendingSales.length;
+  return [
+    '⏳ *LEMBRETE DE PENDÊNCIAS*',
+    `Olá, ${assigneeName}! Você possui *${count === 1 ? '1 venda pendente' : `${count} vendas pendentes`} de confirmação.*`,
+    ...pendingSales.flatMap((sale) => {
+      const since = `${privateReminderDate.format(sale.createdAt)} às ${privateReminderTime.format(sale.createdAt)}`;
+      return sale.items.map((item) =>
+        `${getProductIcon(item.product.category)} *${item.quantity}x ${item.reference} — ${item.description}*\n📅 Pendente desde: ${since}`
+      );
+    }),
+    `Digite *pendente* no grupo *${groupName}*, selecione o produto e informe a situação.`,
+  ].join('\n\n');
+}
+
 function formatPendingItems(pendingSale: PendingSaleWithDetails, showStock: boolean): string[] {
   return pendingSale.items.flatMap((item, index) => [
     `${index + 1}. ${getProductIcon(item.product.category)} *${item.reference} — ${item.description}*`,

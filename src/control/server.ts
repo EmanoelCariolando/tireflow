@@ -1,8 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 
-export type Action = 'start' | 'stop' | 'restart' | 'backup' | 'check-update';
-const actions: Action[] = ['start', 'stop', 'restart', 'backup', 'check-update'];
+export type Action = 'start' | 'stop' | 'restart' | 'backup' | 'check-update' | 'apply-update';
+const actions: Action[] = ['start', 'stop', 'restart', 'backup', 'check-update', 'apply-update'];
 export class ControlError extends Error {}
 
 export class OperationGate {
@@ -18,7 +18,7 @@ interface PanelDependencies {
   port: number;
   status: () => Promise<unknown>;
   logs: () => Promise<unknown>;
-  action: (action: Action) => Promise<unknown>;
+  action: (action: Action, expectedCommit?: string) => Promise<unknown>;
   pairing?: () => Promise<unknown>;
   asset?: (pathname: string) => Promise<{ content: string; type: string } | null>;
 }
@@ -67,16 +67,23 @@ export function createPanelHandler(dependencies: PanelDependencies): (request: R
       let body: unknown;
       try { body = JSON.parse(text); } catch { return json({ error: 'JSON inválido.' }, 400); }
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).some(key => key !== 'confirmed') ||
+        Object.keys(body).some(key => key !== 'confirmed' && (action !== 'apply-update' || key !== 'expectedCommit')) ||
         ('confirmed' in body && typeof body.confirmed !== 'boolean') ||
-        (['stop', 'restart'].includes(action) && !('confirmed' in body && body.confirmed === true))) {
+        (['stop', 'restart', 'apply-update'].includes(action) && !('confirmed' in body && body.confirmed === true))) {
         return json({ error: 'Confirmação ou parâmetros inválidos.' }, 400);
       }
       if (isPairing) {
         if (Object.keys(body).length) return json({ error: 'Parâmetros inválidos.' }, 400);
         return json(await dependencies.pairing?.() ?? { state: 'unavailable' });
       }
-      return json(await dependencies.action(action));
+      let expectedCommit: string | undefined;
+      if (action === 'apply-update') {
+        if (!('expectedCommit' in body) || typeof body.expectedCommit !== 'string' || !/^[a-f0-9]{40}$/.test(body.expectedCommit)) {
+          return json({ error: 'Verifique a atualização antes de confirmar o commit.' }, 400);
+        }
+        expectedCommit = body.expectedCommit;
+      }
+      return json(await dependencies.action(action, expectedCommit));
     } catch (error) {
       return json({ error: error instanceof ControlError ? error.message : 'Operação falhou. Consulte a configuração e os registros locais com o administrador.' }, error instanceof ControlError ? 409 : 500);
     }

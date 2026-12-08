@@ -182,6 +182,15 @@ model PendingSale {
   @@map("pending_sales")
 }
 
+model PendingReminderDelivery {
+  groupId        String
+  eventKey       String
+  assignedUserId String
+
+  @@id([groupId, eventKey, assignedUserId])
+  @@map("pending_reminder_deliveries")
+}
+
 model PendingSaleItem {
   id            String   @id @default(cuid())
   pendingSaleId String

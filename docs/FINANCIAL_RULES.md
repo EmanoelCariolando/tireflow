@@ -44,6 +44,19 @@ Também se aplicam as restrições existentes do grupo oficial e do WhatsApp pri
 
 Use `financeiro` para ver os comandos, todos com confirmação e cancelamento:
 
+- `menu` → `7` (Estornar venda) ou `estorno`: iniciar a busca pela data da venda.
+- `estorno 23/11/2026`: listar diretamente as vendas daquela data no horário de São Paulo.
+  Cada venda aparece uma vez, com número de seleção, horário, vendedor, produtos,
+  quantidades, saldo para estorno e valor original. Vendas já estornadas integralmente
+  não aparecem; vendas antigas sem código de agrupamento também podem ser selecionadas.
+- No fluxo por data, selecione o número da venda e digite `total` ou `item:quantidade`
+  (ex.: `1:2, 2:1`). Informe se todos os produtos selecionados foram recebidos e podem
+  voltar ao estoque, o motivo e, por último, `confirmar`. A resposta `não` registra o
+  estorno sem aumentar o estoque; um recebimento posterior usa `retorno estorno`.
+  Para recebimento físico de apenas parte das quantidades estornadas, use o comando
+  por itens abaixo. `cancelar` ou `0` encerra a busca sem gravar; na seleção da venda,
+  `1` e `2` são números de venda. Nenhuma alteração financeira ou de estoque ocorre
+  antes da confirmação final, quando os saldos e a autorização são revalidados.
 - `estorno #V-000001`: consultar os itens e o saldo da venda.
 - `estorno #V-000001 total motivo: cancelamento`: estornar todo o saldo financeiro,
   sem presumir recebimento físico.

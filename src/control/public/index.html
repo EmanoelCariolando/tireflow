@@ -77,9 +77,9 @@
 
       <section id="updates" class="card update-card" aria-labelledby="update-heading">
         <div class="update-main"><svg class="icon update-icon" aria-hidden="true"><use href="#icon-cloud"/></svg><div><h2 id="update-heading">Atualizações do GitHub</h2><p id="update-description">Verifique manualmente a branch de produção configurada.</p><div class="version-pills"><span>Atual: <strong id="installed-version">Não disponível</strong></span><span class="version-arrow" aria-hidden="true">→</span><span class="available-pill">Disponível: <strong id="available-version">Não verificada</strong></span></div></div></div>
-        <button class="button primary update-button" disabled title="Aguarda confirmação da instalação e implementação da atualização segura"><svg class="icon" aria-hidden="true"><use href="#icon-cloud"/></svg> Fazer backup e atualizar</button>
+        <button class="button primary update-button" data-action="apply-update" disabled><svg class="icon" aria-hidden="true"><use href="#icon-cloud"/></svg> Fazer backup e atualizar</button>
         <div class="update-meta"><span id="current-commit">Commit não disponível</span><span id="production-branch">Branch não configurada</span></div>
-        <p id="update-blocked" class="footnote">Aplicação aguarda confirmação da instalação e implementação da atualização segura.</p>
+        <p id="update-blocked" class="footnote">Consulte o GitHub para habilitar a instalação de um novo commit.</p>
       </section>
 
       <section id="backups" class="card backup-card" aria-labelledby="backup-heading">

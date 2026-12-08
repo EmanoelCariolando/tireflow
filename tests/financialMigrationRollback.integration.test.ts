@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import type { ClosingSnapshot } from '../src/services/financialService.js';
 
 const migrationName = '20261102000000_add_sale_reversals_and_financial_closings';
-const financialModels = 'FinancialClosing|FinancialClosingSeller|SaleReversal|SaleReversalItem|SaleReversalReturn|CommissionAdjustment';
+const modelsAddedSinceLegacy = 'FinancialClosing|FinancialClosingSeller|SaleReversal|SaleReversalItem|SaleReversalReturn|CommissionAdjustment|PendingReminderDelivery';
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 async function contents(client: PrismaClient, tables?: string[]) {
@@ -54,10 +54,10 @@ test('a pre-financial installation migrates without changing old rows and restor
   try {
     await mkdir(path.dirname(schemaPath), { recursive: true });
     const schema = (await readFile('prisma/schema.prisma', 'utf8'))
-      .replace(new RegExp(`^model (${financialModels}) \\{[\\s\\S]*?^\\}\\s*`, 'gm'), '')
-      .split(/\r?\n/).filter(line => !new RegExp(`^\\s+\\w+\\s+(?:${financialModels})(?:\\[\\]|\\?)?(?:\\s|$)`).test(line)).join('\n')
+      .replace(new RegExp(`^model (${modelsAddedSinceLegacy}) \\{[\\s\\S]*?^\\}\\s*`, 'gm'), '')
+      .split(/\r?\n/).filter(line => !new RegExp(`^\\s+\\w+\\s+(?:${modelsAddedSinceLegacy})(?:\\[\\]|\\?)?(?:\\s|$)`).test(line)).join('\n')
       .replace('provider = "prisma-client-js"', 'provider = "prisma-client-js"\n  output = "../node_modules/.prisma/client"');
-    assert.doesNotMatch(schema, new RegExp(`\\b(?:${financialModels})\\b`));
+    assert.doesNotMatch(schema, new RegExp(`\\b(?:${modelsAddedSinceLegacy})\\b`));
     await writeFile(schemaPath, schema);
     await writeFile(path.join(legacy, 'package.json'), '{"name":"synthetic-previous-release","type":"module"}');
     await writeFile(path.join(legacy, '.env.example'), '# Synthetic fixture only\n');

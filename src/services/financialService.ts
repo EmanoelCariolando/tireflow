@@ -57,6 +57,46 @@ export interface ReversalRequest {
   expectedAmounts?: number[];
 }
 
+export async function findReversibleSalesByDate(actorPhone: string, value: string) {
+  await assertFinancialAdministrator(actorPhone);
+  const match = value.trim().match(/^(\d{2})\/(\d{2})\/(20\d{2})$/);
+  const key = match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+  const start = new Date(`${key}T00:00:00-03:00`);
+  if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== key) {
+    throw new FinancialOperationError('Data inválida. Use DD/MM/AAAA, por exemplo: 23/11/2026.');
+  }
+  const daySales = await prisma.movement.findMany({
+    where: { type: MovementType.SALE, createdAt: { gte: start, lt: new Date(start.getTime() + 86_400_000) } },
+    select: { code: true, saleGroupCode: true },
+  });
+  if (!daySales.length) return [];
+  // Load the whole sale even if its items were recorded across midnight.
+  const sales = await prisma.movement.findMany({
+    where: { type: MovementType.SALE, OR: [
+      { saleGroupCode: { in: [...new Set(daySales.flatMap(sale => sale.saleGroupCode ? [sale.saleGroupCode] : []))] } },
+      { code: { in: daySales.filter(sale => !sale.saleGroupCode).map(sale => sale.code) } },
+    ] },
+    include: { product: true, user: true, reversalItems: true },
+    orderBy: [{ createdAt: 'asc' }, { code: 'asc' }],
+  });
+  const groups = new Map<string, typeof sales>();
+  for (const sale of sales) {
+    const group = sale.saleGroupCode ?? sale.code;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(sale);
+  }
+  return [...groups.values()].filter(items => items.some(sale =>
+    (sale.quantity ?? 0) > sale.reversalItems.reduce((sum, item) => sum + item.quantity, 0)
+  )).map(items => ({
+    saleCode: items[0].code, createdAt: items[0].createdAt, sellerName: items[0].user.name,
+    amount: items.reduce((sum, sale) => sum + cents(sale.totalValue ?? 0), 0) / 100,
+    items: items.map(sale => {
+      const remaining = (sale.quantity ?? 0) - sale.reversalItems.reduce((sum, item) => sum + item.quantity, 0);
+      return `${sale.quantity} un. ${sale.product.reference} — ${sale.product.description} (saldo: ${remaining})`;
+    }),
+  }));
+}
+
 async function reversalPlan(tx: Tx, request: ReversalRequest) {
   const first = await tx.movement.findUnique({ where: { code: request.saleCode } });
   if (!first || first.type !== MovementType.SALE) throw new FinancialOperationError('Venda não encontrada.');
