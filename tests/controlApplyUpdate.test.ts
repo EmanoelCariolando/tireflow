@@ -171,18 +171,29 @@ test('a validated update remains installed when NSSM fails to restart the bot', 
   assert.equal((await dependencies.service.status()).state, 'offline');
 });
 
-test('requires a server-side preview and the same confirmed commit before applying', async () => {
+test('requires a server-side preview and exposes the time of the last successful GitHub check', async () => {
   let installed = 0;
+  let githubUnavailable = false;
   const controller = createController({
     service: { status: async () => ({ state: 'offline', pid: null, uptimeSeconds: null, canControl: true }), control: async () => ({ message: 'OK' }) },
-    backup: async () => backup, update: async () => approved,
+    backup: async () => backup, update: async () => {
+      if (githubUnavailable) throw new Error('Synthetic GitHub failure');
+      return approved;
+    },
     applyUpdate: async (preview) => { assert.deepEqual(preview, approved); installed++; return { installedAt: backup.createdAt!, startFailed: false }; },
     overview: async () => ({ version: null, whatsappConnected: null, uptimeSeconds: null, lastUpdate: null }),
   });
+  assert.equal((await controller.status()).updateCheckedAt, null);
   await assert.rejects(controller.action('apply-update', latest), /Verifique/);
   assert.match((await controller.action('check-update')).message, /disponível/);
+  const checkedAt = (await controller.status()).updateCheckedAt;
+  assert.ok(checkedAt && Number.isFinite(Date.parse(checkedAt)));
   await assert.rejects(controller.action('apply-update', current), /Verifique/);
   assert.match((await controller.action('apply-update', latest)).message, /instalado e validado/);
   assert.equal((await controller.status()).update?.available, false);
+  githubUnavailable = true;
+  await assert.rejects(controller.action('check-update'), /GitHub failure/);
+  assert.equal((await controller.status()).updateCheckedAt, checkedAt);
+  assert.equal((await controller.status()).update, null);
   assert.equal(installed, 1);
 });

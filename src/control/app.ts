@@ -19,6 +19,7 @@ export function createController(dependencies: ControllerDependencies) {
   const activities: { timestamp: string; message: string; success: boolean }[] = [];
   let backup: BackupStatus | null = null;
   let update: UpdateStatus | null = null;
+  let updateCheckedAt: string | null = null;
   let backupCheckedAt = 0;
   const record = (message: string, success: boolean) => {
     activities.push({ timestamp: new Date().toISOString(), message, success });
@@ -27,7 +28,7 @@ export function createController(dependencies: ControllerDependencies) {
   return {
     async status() {
       const service = await dependencies.service.status();
-      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update,
+      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update, updateCheckedAt,
         updatePending: await dependencies.hasIncompleteUpdate?.() ?? false, activities: [...activities] };
     },
     async refreshBackup() {
@@ -53,6 +54,7 @@ export function createController(dependencies: ControllerDependencies) {
           } else if (action === 'check-update') {
             update = null;
             update = await dependencies.update();
+            updateCheckedAt = new Date().toISOString();
             message = update.available ? `Commit ${update.latest.slice(0, 10)} disponível na branch ${update.branch}.` : 'Versão instalada corresponde à branch consultada.';
           } else if (action === 'apply-update') {
             if (!dependencies.applyUpdate) throw new ControlError('Atualizações indisponíveis neste modo do painel.');
