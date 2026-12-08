@@ -174,9 +174,11 @@ test('HTTP security blocks rebinding, foreign origins, missing CSRF and arbitrar
   assert.equal((await request('/api/start', 'POST', { ...headers, origin: 'null' }, '{}')).status, 403);
   assert.equal((await request('/api/exec', 'POST', headers, '{}')).status, 404);
   assert.equal((await request('/api/stop', 'POST', headers, '{}')).status, 400);
+  assert.equal((await request('/api/apply-update', 'POST', headers, '{"confirmed":true}')).status, 400);
+  assert.equal((await request('/api/apply-update', 'POST', headers, JSON.stringify({ confirmed: true, expectedCommit: 'b'.repeat(40) }))).status, 200);
   assert.equal((await request('/api/start', 'POST', headers, '{"command":"calc.exe"}')).status, 400);
   assert.equal((await request('/api/start', 'POST', headers, '{}')).status, 200);
-  assert.deepEqual(calls, ['start']);
+  assert.deepEqual(calls, ['apply-update', 'start']);
   assert.equal((await request('/api/status')).status, 200);
 });
 

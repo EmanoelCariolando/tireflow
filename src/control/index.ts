@@ -8,7 +8,8 @@ import { createController } from './app.js';
 import { readHeartbeat } from './heartbeat.js';
 import { LogReader } from './logs.js';
 import { ControlError, startPanel } from './server.js';
-import { checkUpdate } from './updates.js';
+import { checkUpdate, resolveProductionBranch } from './updates.js';
+import { applyInstallationUpdate, hasIncompleteUpdate, INCOMPLETE_UPDATE_MESSAGE, readLastAppliedUpdate } from './applyUpdate.js';
 import { readPairingSnapshot } from './pairingBridge.js';
 import type { ServiceStatus } from './operations.js';
 import { LocalProcessController } from './localProcess.js';
@@ -18,9 +19,11 @@ async function main(): Promise<void> {
   const localMode = process.argv.includes('--local');
   const local = localMode ? new LocalProcessController(PROJECT_ROOT) : null;
   const service = local ?? new ServiceController(PROJECT_ROOT, config);
+  const productionBranch = localMode ? null : await resolveProductionBranch(PROJECT_ROOT, config.productionBranch);
   const port = localMode ? 4282 : config.port;
   const logs = new LogReader(path.join(PROJECT_ROOT, 'logs'));
-  const metadata = JSON.parse(await readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8')) as { version?: string };
+  const readMetadata = async () => JSON.parse(await readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8')) as { version?: string };
+  let metadata = await readMetadata();
   let currentCommit: string | null = null;
   try {
     const hash = (await runCommand('git', ['-C', PROJECT_ROOT, 'rev-parse', '--verify', 'HEAD'], 5000)).trim();
@@ -34,40 +37,50 @@ async function main(): Promise<void> {
     },
     update: () => {
       if (localMode) throw new ControlError('Atualizações estão desativadas no modo local do painel.');
-      return checkUpdate(PROJECT_ROOT, config.productionBranch);
+      return checkUpdate(PROJECT_ROOT, productionBranch);
     },
+    applyUpdate: localMode ? undefined : async approved => {
+      const result = await applyInstallationUpdate(PROJECT_ROOT, approved, {
+        service, createBackup: () => backupOperation(PROJECT_ROOT, 'create'),
+      });
+      currentCommit = approved.latest;
+      metadata = await readMetadata().catch(() => metadata);
+      return result;
+    },
+    hasIncompleteUpdate: () => localMode ? Promise.resolve(false) : hasIncompleteUpdate(PROJECT_ROOT),
     overview: async state => {
       const heartbeat = state.state === 'online' ? await readHeartbeat(PROJECT_ROOT, state.pid) : null;
       return { version: metadata.version ?? null, whatsappConnected: heartbeat?.whatsappConnected ?? null,
-        uptimeSeconds: state.uptimeSeconds, lastUpdate: null };
+        uptimeSeconds: state.uptimeSeconds, lastUpdate: localMode ? null : await readLastAppliedUpdate(PROJECT_ROOT) };
     },
   });
   let recentService: ServiceStatus | null = null;
   let serviceCheckedAt = 0;
-  const assets = new Map([
-    ['/', ['index.html', 'text/html; charset=utf-8']],
-    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-    ['/style.css', ['style.css', 'text/css; charset=utf-8']],
-  ]);
   const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
+  const assets = new Map(await Promise.all([
+    ['/', 'index.html', 'text/html; charset=utf-8'],
+    ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+    ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+  ].map(async ([pathname, file, type]) => [pathname, { content: await readFile(path.join(publicDirectory, file), 'utf8'), type }] as const)));
   const server = startPanel({
     port,
     status: async () => {
       const snapshot = await controller.status();
       recentService = snapshot.service;
       serviceCheckedAt = Date.now();
-      if (!localMode && config.serviceName) void controller.refreshBackup().catch(() => undefined);
-      return { ...snapshot, currentCommit, controlMode: localMode ? 'local' : 'nssm',
-        productionBranch: localMode ? null : config.productionBranch, serviceName: localMode ? 'Bot local (npm run dev)' : config.serviceName,
-        updateBlocked: localMode ? 'Atualizações e backups desativados neste modo local.' : 'Aplicação aguarda confirmação da estratégia de atualização, migrations e recuperação.' };
+      if (!localMode && config.serviceName && !snapshot.updatePending) void controller.refreshBackup().catch(() => undefined);
+      const updateBlocked = localMode ? 'Atualizações e backups desativados neste modo local.'
+        : snapshot.updatePending ? INCOMPLETE_UPDATE_MESSAGE
+        : !productionBranch ? 'Configure productionBranch em control.config.json para consultar o GitHub.'
+        : !snapshot.service.canControl ? 'A instalação exige serviço NSSM validado e permissões administrativas.'
+        : null;
+      return { ...snapshot, currentCommit: snapshot.update?.current ?? currentCommit, controlMode: localMode ? 'local' : 'nssm',
+        productionBranch, serviceName: localMode ? 'Bot local (npm run dev)' : config.serviceName, updateBlocked };
     },
     logs: () => logs.read(),
     pairing: () => readPairingSnapshot(PROJECT_ROOT, recentService?.state === 'online' && Date.now() - serviceCheckedAt < 7500 ? recentService.pid : null),
-    action: action => controller.action(action),
-    asset: async pathname => {
-      const asset = assets.get(pathname);
-      return asset ? { content: await readFile(path.join(publicDirectory, asset[0]!), 'utf8'), type: asset[1]! } : null;
-    },
+    action: (action, expectedCommit) => controller.action(action, expectedCommit),
+    asset: async pathname => assets.get(pathname) ?? null,
   });
   server.on('listening', () => console.log(`TireFlow Control${localMode ? ' local (bot real, inicialmente parado)' : ''}: http://127.0.0.1:${port}`));
   server.on('error', () => { console.error('Não foi possível abrir a porta local do painel.'); process.exitCode = 1; });

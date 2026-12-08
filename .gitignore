@@ -11,6 +11,8 @@ dist/
 control.config.json
 data/control-health.json*
 data/control-pairing-endpoint.json*
+data/control-update-pending.json*
+data/control-update-completed.json*
 
 # Logs
 logs/

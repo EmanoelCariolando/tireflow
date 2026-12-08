@@ -1,3 +1,4 @@
+import { INCOMPLETE_UPDATE_MESSAGE, type InstalledUpdate } from './applyUpdate.js';
 import { ControlError, OperationGate, type Action } from './server.js';
 import type { BackupStatus, ServiceStatus } from './operations.js';
 import type { UpdateStatus } from './updates.js';
@@ -7,9 +8,11 @@ interface ControllerDependencies {
   service: { status(): Promise<ServiceStatus>; control(action: 'start' | 'stop' | 'restart'): Promise<{ message: string }> };
   backup(action: 'create' | 'inspect'): Promise<BackupStatus>;
   update(): Promise<UpdateStatus>;
+  applyUpdate?(approved: UpdateStatus): Promise<InstalledUpdate>;
+  hasIncompleteUpdate?(): Promise<boolean>;
   overview(service: ServiceStatus): Promise<Overview>;
 }
-const labels = { start: 'Iniciar serviço', stop: 'Parar serviço', restart: 'Reiniciar serviço', backup: 'Criar backup', 'check-update': 'Verificar atualização' };
+const labels = { start: 'Iniciar serviço', stop: 'Parar serviço', restart: 'Reiniciar serviço', backup: 'Criar backup', 'check-update': 'Verificar atualização', 'apply-update': 'Aplicar atualização' };
 
 export function createController(dependencies: ControllerDependencies) {
   const gate = new OperationGate();
@@ -24,7 +27,8 @@ export function createController(dependencies: ControllerDependencies) {
   return {
     async status() {
       const service = await dependencies.service.status();
-      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update, activities: [...activities] };
+      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update,
+        updatePending: await dependencies.hasIncompleteUpdate?.() ?? false, activities: [...activities] };
     },
     async refreshBackup() {
       if (gate.busy || Date.now() - backupCheckedAt < 300000) return;
@@ -34,9 +38,12 @@ export function createController(dependencies: ControllerDependencies) {
         catch { backup = { createdAt: null, verifiedAt: null, verification: 'unavailable', photoFiles: null }; }
       });
     },
-    action(action: Action): Promise<{ message: string }> {
+    action(action: Action, expectedCommit?: string): Promise<{ message: string }> {
       return gate.run(action, async () => {
         try {
+          if (['start', 'restart', 'backup', 'apply-update'].includes(action) && await dependencies.hasIncompleteUpdate?.()) {
+            throw new ControlError(INCOMPLETE_UPDATE_MESSAGE);
+          }
           let message: string;
           if (action === 'backup') {
             backup = await dependencies.backup('create');
@@ -44,8 +51,22 @@ export function createController(dependencies: ControllerDependencies) {
             backupCheckedAt = Date.now();
             message = 'Backup criado e verificado pelo mecanismo existente.';
           } else if (action === 'check-update') {
+            update = null;
             update = await dependencies.update();
-            message = update.available ? 'Há um commit diferente disponível na branch configurada.' : 'Versão instalada corresponde à branch configurada.';
+            message = update.available ? `Commit ${update.latest.slice(0, 10)} disponível na branch ${update.branch}.` : 'Versão instalada corresponde à branch consultada.';
+          } else if (action === 'apply-update') {
+            if (!dependencies.applyUpdate) throw new ControlError('Atualizações indisponíveis neste modo do painel.');
+            if (!update?.available || expectedCommit !== update.latest) {
+              throw new ControlError('Verifique a atualização novamente antes de confirmar o commit.');
+            }
+            const approved = update;
+            update = null;
+            const installed = await dependencies.applyUpdate(approved);
+            update = { ...approved, current: approved.latest, available: false };
+            backupCheckedAt = 0;
+            message = `Commit ${approved.latest.slice(0, 10)} instalado e validado. ` + (installed.startFailed
+              ? 'O bot não iniciou. Confira o serviço e os logs antes de iniciar novamente.'
+              : 'Reinicie o painel para carregar mudanças da interface.');
           } else { message = (await dependencies.service.control(action)).message; }
           record(labels[action], true);
           return { message };

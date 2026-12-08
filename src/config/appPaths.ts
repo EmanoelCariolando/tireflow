@@ -3,6 +3,7 @@ import path from 'node:path';
 
 export const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const DATA_DIRECTORY = path.join(PROJECT_ROOT, 'data');
+export const CONTROL_UPDATE_PENDING_FILE = path.join('data', 'control-update-pending.json');
 export const LOG_DIRECTORY = path.join(PROJECT_ROOT, 'logs');
 export const BACKUP_DIRECTORY = path.join(PROJECT_ROOT, 'backups');
 export const PRODUCT_UPLOAD_DIRECTORY = path.join(PROJECT_ROOT, 'uploads', 'products');

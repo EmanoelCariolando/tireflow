@@ -87,10 +87,11 @@ test('controller keeps status accessible while a backup blocks all competing act
 });
 
 test('backup creation is not forcibly timed out while it owns the persistent backup lock', async () => {
-  const result = await backupOperation('/isolated', 'create', async (file, args, timeout) => {
+  const result = await backupOperation('/isolated', 'create', async (file, args, timeout, cwd) => {
     assert.equal(file, process.execPath);
     assert.equal(args.at(-1), 'create');
     assert.equal(timeout, 0);
+    assert.equal(cwd, '/isolated');
     return JSON.stringify({ createdAt: '2026-10-31T12:00:00Z', verifiedAt: '2026-10-31T12:00:01Z', verification: 'verified', photoFiles: 1 });
   });
   assert.equal(result.verification, 'verified');
