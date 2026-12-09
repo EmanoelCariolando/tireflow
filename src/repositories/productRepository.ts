@@ -5,6 +5,10 @@ import { getTenInstallmentPriceUpdate } from '../utils/productPricing.js';
 type PrismaClientOrTransaction = Prisma.TransactionClient | typeof prisma;
 
 export const productRepository = {
+  findActiveCategories(client: PrismaClientOrTransaction = prisma) {
+    return client.product.groupBy({ by: ['category'], where: { isActive: true } });
+  },
+
   findById(id: string, client: PrismaClientOrTransaction = prisma) {
     return client.product.findUnique({
       where: { id },

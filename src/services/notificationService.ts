@@ -1,12 +1,14 @@
 import { Message, MessageMedia } from 'whatsapp-web.js';
 import env, { DEFAULT_BRANCH_NAME } from '../config/env.js';
 import { whatsappClient } from '../whatsapp/client.js';
-import { isGroupChatId } from '../utils/messageContext.js';
+import { isGroupChatId, isIndividualChatId } from '../utils/messageContext.js';
 
 const privateChatIdCache = new Map<string, string>();
 let privateSendQueue: Promise<void> = Promise.resolve();
 const PRIVATE_SEND_ATTEMPTS = 2;
 const PRIVATE_OPERATION_TIMEOUT_MS = 20_000;
+
+export class NotificationTimeoutError extends Error {}
 
 function withTimeout<T>(operation: Promise<T>, milliseconds = PRIVATE_OPERATION_TIMEOUT_MS): Promise<T> {
   let timeout: NodeJS.Timeout;
@@ -14,7 +16,7 @@ function withTimeout<T>(operation: Promise<T>, milliseconds = PRIVATE_OPERATION_
     operation,
     new Promise<T>((_, reject) => {
       timeout = setTimeout(
-        () => reject(new Error(`Private WhatsApp operation timed out after ${milliseconds}ms.`)),
+        () => reject(new NotificationTimeoutError(`WhatsApp operation timed out after ${milliseconds}ms.`)),
         milliseconds
       );
     }),
@@ -234,6 +236,16 @@ export async function sendOfficialGroupNotification(
   await withTimeout(whatsappClient.sendMessage(groupId, text, { mentions }));
 }
 
+export async function getOfficialGroupName(groupId: string): Promise<string> {
+  try {
+    const name = (await withTimeout(whatsappClient.getChatById(groupId), 3_000))?.name?.trim();
+    if (name) return name;
+  } catch {
+    console.warn('[NOTIFICATION] Could not read the official group name.');
+  }
+  return env.branchName;
+}
+
 export async function sendOfficialGroupStockPdf(media: MessageMedia, caption: string): Promise<Message> {
   const groupId = env.whatsappOfficialGroupId.trim();
   if (!isGroupChatId(groupId)) throw new Error('Grupo oficial inválido para o PDF de estoque.');
@@ -280,23 +292,36 @@ async function sendPrivateMessage(
   content: string | MessageMedia,
   label: string
 ): Promise<void> {
-  const queuedSend = privateSendQueue.then(
-    () => sendPrivateMessageWithRetry(chatId, content, label),
-    () => sendPrivateMessageWithRetry(chatId, content, label)
-  );
+  await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, () => content, label));
+}
+
+export async function sendEmployeeNotification(
+  chatId: string,
+  prepare: () => Promise<string | null>
+): Promise<void> {
+  if (!isIndividualChatId(chatId)) throw new Error('Invalid employee WhatsApp identifier.');
+  await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, prepare, 'employee pending reminder', false));
+}
+
+function enqueuePrivateSend(send: () => Promise<void>): Promise<void> {
+  const queuedSend = privateSendQueue.then(send);
   privateSendQueue = queuedSend.then(() => undefined, () => undefined);
   return queuedSend;
 }
 
 async function sendPrivateMessageWithRetry(
   chatId: string,
-  content: string | MessageMedia,
-  label: string
+  prepare: () => string | MessageMedia | null | Promise<string | null>,
+  label: string,
+  retryOnTimeout = true
 ): Promise<void> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= PRIVATE_SEND_ATTEMPTS; attempt++) {
+    const content = await prepare();
+    if (content === null) return;
     try {
-      await withTimeout(whatsappClient.sendMessage(chatId, content));
+      const sent = await withTimeout(whatsappClient.sendMessage(chatId, content));
+      if (!sent && !retryOnTimeout) throw new Error('WhatsApp did not return a sent message.');
       return;
     } catch (error) {
       lastError = error;
@@ -304,6 +329,7 @@ async function sendPrivateMessageWithRetry(
         chatId,
         error,
       });
+      if (!retryOnTimeout && error instanceof NotificationTimeoutError) throw error;
       if (attempt < PRIVATE_SEND_ATTEMPTS) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }

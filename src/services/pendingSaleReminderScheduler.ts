@@ -1,18 +1,28 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { PENDING_REMINDER_STATE_PATH } from '../config/appPaths.js';
-import { findOpenPendingSales } from './pendingSaleService.js';
-import { sendOfficialGroupNotification } from './notificationService.js';
+import env from '../config/env.js';
+import { isGroupChatId } from '../utils/messageContext.js';
+import { findOpenPendingAssignees, findOpenPendingSales } from './pendingSaleService.js';
+import { getOfficialGroupName, sendOfficialGroupNotification } from './notificationService.js';
+import { sendPendingSaleEmployeeReminder } from './pendingSaleEmployeeNotification.js';
 import {
   formatPendingReminder,
   getPendingMentionIds,
 } from '../commands/pendingSaleFormatting.js';
 
 const CHECK_INTERVAL_MS = 30_000;
-export const PENDING_REMINDER_TIMES = ['09:30', '16:00'] as const;
+const PRIVATE_REMINDER_TIME = '09:00';
+const GROUP_REMINDER_TIME = '16:00';
+export const PENDING_REMINDER_TIMES = [PRIVATE_REMINDER_TIME, GROUP_REMINDER_TIME] as const;
 let scheduler: NodeJS.Timeout | null = null;
-let sendInProgress = false;
+let groupSendInProgress = false;
+let privateSendInProgress = false;
 let lastSentKey: string | null = null;
+const reminderClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit',
+});
 
 interface ReminderState {
   lastSentKey: string;
@@ -22,7 +32,7 @@ export function startPendingSaleReminderScheduler(): void {
   if (scheduler) return;
   scheduler = setInterval(() => void sendReminderIfDue(), CHECK_INTERVAL_MS);
   void sendReminderIfDue();
-  console.log(`[PENDING_SALE] Reminders enabled at ${PENDING_REMINDER_TIMES.join(' and ')}.`);
+  console.log(`[PENDING_SALE] Reminders enabled at ${PRIVATE_REMINDER_TIME} (private) and ${GROUP_REMINDER_TIME} (group).`);
 }
 
 export function stopPendingSaleReminderScheduler(): void {
@@ -32,22 +42,25 @@ export function stopPendingSaleReminderScheduler(): void {
 }
 
 export function getPendingReminderSlot(now: Date): string | null {
-  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  return PENDING_REMINDER_TIMES.includes(time as typeof PENDING_REMINDER_TIMES[number])
-    ? time
-    : null;
+  return PENDING_REMINDER_TIMES.find((time) => reminderClock.format(now).endsWith(time)) ?? null;
 }
 
-async function sendReminderIfDue(now = new Date()): Promise<void> {
-  if (sendInProgress) return;
+export async function sendReminderIfDue(now = new Date()): Promise<void> {
   const slot = getPendingReminderSlot(now);
   if (!slot) return;
+  const reminderKey = `${reminderClock.format(now).slice(0, 10)}@${slot}`;
+  if (slot === PRIVATE_REMINDER_TIME) {
+    await sendPrivateReminders(reminderKey);
+  } else {
+    await sendGroupReminder(reminderKey);
+  }
+}
 
-  const reminderKey = `${formatDateKey(now)}@${slot}`;
-  if (lastSentKey === reminderKey || (await readState())?.lastSentKey === reminderKey) return;
-
-  sendInProgress = true;
+async function sendGroupReminder(reminderKey: string): Promise<void> {
+  if (groupSendInProgress) return;
+  groupSendInProgress = true;
   try {
+    if (lastSentKey === reminderKey || (await readState())?.lastSentKey === reminderKey) return;
     const pendingSales = await findOpenPendingSales();
     if (pendingSales.length === 0) {
       lastSentKey = reminderKey;
@@ -65,16 +78,28 @@ async function sendReminderIfDue(now = new Date()): Promise<void> {
   } catch (error) {
     console.error('[PENDING_SALE] Error sending reminder:', error);
   } finally {
-    sendInProgress = false;
+    groupSendInProgress = false;
   }
 }
 
-function formatDateKey(date: Date): string {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
+async function sendPrivateReminders(reminderKey: string): Promise<void> {
+  const groupId = env.whatsappOfficialGroupId.trim();
+  if (privateSendInProgress || !isGroupChatId(groupId)) return;
+  privateSendInProgress = true;
+  try {
+    const assignees = await findOpenPendingAssignees();
+    let groupName: Promise<string> | undefined;
+    const results = await Promise.allSettled(assignees.map((assignee) =>
+      sendPendingSaleEmployeeReminder(assignee, { slot: reminderKey }, () => groupName ??= getOfficialGroupName(groupId))
+    ));
+    for (const result of results) {
+      if (result.status === 'rejected') console.error('[PENDING_SALE] Error sending private reminder:', result.reason);
+    }
+  } catch (error) {
+    console.error('[PENDING_SALE] Error preparing private reminders:', error);
+  } finally {
+    privateSendInProgress = false;
+  }
 }
 
 async function readState(): Promise<ReminderState | null> {
@@ -90,5 +115,7 @@ async function readState(): Promise<ReminderState | null> {
 
 async function writeState(state: ReminderState): Promise<void> {
   await mkdir(dirname(PENDING_REMINDER_STATE_PATH), { recursive: true });
-  await writeFile(PENDING_REMINDER_STATE_PATH, JSON.stringify(state, null, 2), 'utf8');
+  const temporaryPath = `${PENDING_REMINDER_STATE_PATH}.tmp`;
+  await writeFile(temporaryPath, JSON.stringify(state, null, 2), 'utf8');
+  await rename(temporaryPath, PENDING_REMINDER_STATE_PATH);
 }

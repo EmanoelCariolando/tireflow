@@ -317,8 +317,8 @@ test('marks a completed pending sale discreetly in both confirmations', () => {
   assert.match(formatRegisteredSale(session, '#V-1', 'Fulano', 2), /⏳ _Estava pendente_/);
 });
 
-test('schedules pending reminders only at 09:30 and 16:00', () => {
-  assert.equal(getPendingReminderSlot(new Date(2026, 8, 2, 9, 30)), '09:30');
-  assert.equal(getPendingReminderSlot(new Date(2026, 8, 2, 16, 0)), '16:00');
-  assert.equal(getPendingReminderSlot(new Date(2026, 8, 2, 9, 29)), null);
+test('schedules pending reminders at 09:00 and 16:00 in São Paulo', () => {
+  assert.equal(getPendingReminderSlot(new Date('2026-09-02T12:00:00Z')), '09:00');
+  assert.equal(getPendingReminderSlot(new Date('2026-09-02T19:00:00Z')), '16:00');
+  assert.equal(getPendingReminderSlot(new Date('2026-09-02T12:30:00Z')), null);
 });

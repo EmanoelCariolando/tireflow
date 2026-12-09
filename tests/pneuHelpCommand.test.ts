@@ -49,7 +49,8 @@ test('redirects the legacy pneu measure format to the standalone size', async ()
     'ℹ️ *CONSULTA DE PNEUS*\n\n' +
       'Carros: digite apenas a medida. Ex.: *175 70 14*\n' +
       'Motos por aro: *mt 21*\n' +
-      'Motos zerados: *0 mt 21*'
+      'Motos zerados: *0 mt 21*\n' +
+      'Motos por medida: *mt 80/100-14* ou *0 mt 80/100-14* para estoque zerado.'
   );
 });
 
@@ -166,7 +167,8 @@ test('pneu without a measure shows only the short migration notice', async () =>
     'ℹ️ *CONSULTA DE PNEUS*\n\n' +
       'Carros: digite apenas a medida. Ex.: *175 70 14*\n' +
       'Motos por aro: *mt 21*\n' +
-      'Motos zerados: *0 mt 21*'
+      'Motos zerados: *0 mt 21*\n' +
+      'Motos por medida: *mt 80/100-14* ou *0 mt 80/100-14* para estoque zerado.'
   );
   assert.doesNotMatch(replyText, /COMANDOS|ATALHOS|foto|entrada|venda/);
 });

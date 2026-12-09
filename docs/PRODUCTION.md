@@ -81,6 +81,20 @@ interferir no envio automático do dia 20.
 
 Em Monteiro, use `BRANCH_NAME="ATC PNEUS MONTEIRO"`, sessão `tireflow-monteiro` e autenticação em `C:\TireFlow\Monteiro\data\wwebjs_auth`. Grupo e números privados também devem pertencer à filial correta.
 
+Para ativar as dicas de busca, configure o `.env` da unidade e reinicie o serviço:
+
+```env
+DAILY_TIPS_ENABLED=true
+DAILY_TIPS_TIMES=08:30,14:00
+```
+
+Use dois horários diferentes no formato `HH:mm`, no horário de Brasília. As dicas seguem
+o catálogo ativo da unidade e vão para o grupo configurado em `WHATSAPP_OFFICIAL_GROUP_ID`.
+A rotação é guardada em `data/daily-tips-state.json` e continua após reiniciar. Horários
+perdidos enquanto o bot estiver desligado são pulados. Há uma tentativa de envio por
+horário para evitar duplicatas quando o WhatsApp não confirmar a entrega. Use
+`DAILY_TIPS_ENABLED=false` para desativar as dicas.
+
 Somente em Monteiro, habilite a localização física dos pneus:
 
 ```env

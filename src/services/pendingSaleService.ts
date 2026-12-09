@@ -137,11 +137,19 @@ export async function registerPendingSale(
   }));
 }
 
-export function findOpenPendingSales(): Promise<PendingSaleWithDetails[]> {
+export function findOpenPendingSales(assignedUserId?: string): Promise<PendingSaleWithDetails[]> {
   return prisma.pendingSale.findMany({
-    where: { status: PendingSaleStatus.OPEN },
+    where: { status: PendingSaleStatus.OPEN, assignedUserId },
     include: pendingSaleInclude,
     orderBy: [{ assignedTo: { name: 'asc' } }, { createdAt: 'asc' }],
+  });
+}
+
+export function findOpenPendingAssignees(): Promise<Array<{ id: string; phone: string }>> {
+  return prisma.user.findMany({
+    where: { assignedPendingSales: { some: { status: PendingSaleStatus.OPEN } } },
+    select: { id: true, phone: true },
+    orderBy: { name: 'asc' },
   });
 }
 
