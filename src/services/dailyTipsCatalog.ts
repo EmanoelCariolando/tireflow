@@ -61,6 +61,10 @@ export const DAILY_SEARCH_TIPS: readonly SearchTip[] = [
   { id: 'zero-motorcycle-covered', category: 'MOTORCYCLE_RETREADED_TIRE', examples: [
     { question: '🏍️ Quer ver os pneus cobertos de moto com estoque zerado?', command: '0 coberto mt' },
   ] },
+  { id: 'motorcycle-size', category: 'MOTORCYCLE_TIRE', examples: examples(['80/100-14', '90/90-18', '2.75-17'],
+    '🏍️ Procurando um pneu de moto na medida {exemplo}?', 'MT {exemplo}') },
+  { id: 'zero-motorcycle-size', category: 'MOTORCYCLE_TIRE', examples: examples(['90/90-18', '2.75-17', '80/100-14'],
+    '🏍️ Quer ver os pneus de moto {exemplo} com estoque zerado?', '0 MT {exemplo}') },
 ];
 
 export function formatDailyTip({ question, command }: TipExample): string {

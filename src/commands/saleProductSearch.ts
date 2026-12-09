@@ -1,13 +1,12 @@
 import { ProductCategory, type Product } from '@prisma/client';
 import env from '../config/env.js';
 import { prisma } from '../database/prisma.js';
-import { productRepository } from '../repositories/productRepository.js';
 import { findActiveBatteries, parseBatterySearchQuery } from '../services/batteryService.js';
 import { hasProductImageFile } from '../services/productPhotoStorage.js';
 import type { QueriedProduct } from '../utils/lastQueryStore.js';
 import { formatBatteryList } from './batteryCommand.js';
 import { formatInnerTubeList, parseInnerTubeCommand } from './innerTubeCommand.js';
-import { getMotorcycleTireRim, parseMotorcycleTireCommand } from './motorcycleTireCommand.js';
+import { describeMotorcycleTireQuery, findMotorcycleTires, parseMotorcycleTireCommand } from './motorcycleTireCommand.js';
 import { formatProductList } from './pneuCommand.js';
 import { formatRetreadedTireList, parseRetreadedTireCommand } from './retreadedTireCommand.js';
 import { isTireFlapCommand } from './tireFlapCommand.js';
@@ -69,11 +68,10 @@ export async function searchNonTireProductsForSale(body: string): Promise<SalePr
 
   const motorcycle = parseMotorcycleTireCommand(text);
   if (motorcycle) {
-    const products = (await productRepository.findActiveMotorcycleTires(false))
-      .filter((row) => getMotorcycleTireRim(row.reference) === motorcycle.rim)
-      .map(toQueried);
-    return { label: `pneu de moto aro ${motorcycle.rim}`, products,
-      format: (list) => formatProductList(list, `PNEUS DE MOTO — ARO ${motorcycle.rim}`) };
+    const description = describeMotorcycleTireQuery(motorcycle);
+    const products = (await findMotorcycleTires({ ...motorcycle, zeroStock: false })).map(toQueried);
+    return { label: `pneu de moto ${description}`, products,
+      format: (list) => formatProductList(list, `PNEUS DE MOTO — ${description.toUpperCase()}`) };
   }
 
   return null;

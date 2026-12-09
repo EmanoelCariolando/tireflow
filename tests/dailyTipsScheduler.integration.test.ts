@@ -66,13 +66,14 @@ test('daily tips rotate by unit and only send in the current Brasília slot', as
     assert.deepEqual(afterRestart, [{ to: group, text: '💡 *DICA DO TIREFLOW*\n\n🏍️ Procurando pneus de moto aro 14?\n\nDigite: *MT 14*' }]);
     messages.push(...afterRestart);
 
-    for (let index = 3; index < 19; index++) await sendDailyTipIfDue(slot(index));
+    for (let index = 3; index < 21; index++) await sendDailyTipIfDue(slot(index));
     assert.ok(messages.every(({ to }) => to === group));
-    assert.deepEqual(messages.slice(0, 16).map(({ text }) => command(text)), [
+    assert.deepEqual(messages.slice(0, 18).map(({ text }) => command(text)), [
       'bateria 60', '175 70 14', 'MT 14', 'camara', 'protetor', 'coberto', 'camara mt', 'coberto mt',
       '0 185 65 15', '0 bateria 50', '0 MT 17', '0 camara', '0 protetor', '0 coberto', '0 camara mt', '0 coberto mt',
+      'MT 80/100-14', '0 MT 90/90-18',
     ]);
-    assert.deepEqual(messages.slice(16).map(({ text }) => command(text)), ['bateria 50', '185 65 15', 'MT 17']);
+    assert.deepEqual(messages.slice(18).map(({ text }) => command(text)), ['bateria 50', '185 65 15', 'MT 17']);
 
     await t.test('configurable times and active catalog are independent of another official group', async () => {
       env.whatsappOfficialGroupId = '120363000000001@g.us';

@@ -13,7 +13,7 @@ import {
 import env from '../config/env.js';
 import { clearMenuSession } from '../utils/menuSessionStore.js';
 import { saveProductActionSession } from '../utils/productActionSessionStore.js';
-import type { ProductCategory } from '@prisma/client';
+import { ProductCategory } from '@prisma/client';
 import { isBatteryCategory, isInnerTubeCategory, isTireFlapCategory } from '../utils/productCategory.js';
 import { formatSimilarProductSearchHelp } from './productSearchHelp.js';
 
@@ -40,7 +40,10 @@ export function formatProductList(
 
   products.forEach((product, index) => {
     const num = index + 1;
-    text += `${num}️⃣ *${product.description}*\n`;
+    const label = product.category === ProductCategory.MOTORCYCLE_TIRE
+      ? `${product.reference} — ${product.description}`
+      : product.description;
+    text += `${num}️⃣ *${label}*\n`;
     text += `📦 Estoque: *${product.stock}*\n`;
     if (locationsEnabled) {
       const stockLocationLine =
@@ -101,6 +104,7 @@ export async function handleLegacyPneuCommandNotice(message: Message): Promise<v
       'Carros: digite apenas a medida. Ex.: *175 70 14*',
       'Motos por aro: *mt 21*',
       'Motos zerados: *0 mt 21*',
+      'Motos por medida: *mt 80/100-14* ou *0 mt 80/100-14* para estoque zerado.',
     ].join('\n')
   );
 }

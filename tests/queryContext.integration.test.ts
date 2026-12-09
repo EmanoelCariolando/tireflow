@@ -41,7 +41,8 @@ test('invalidates replaced query selections while preserving independent convers
   const queries = [
     '205 55 16', '0 205 55 16', '0 175 70 14', '175 70', '0 175 70', '175 70 14 99', '0 175 70 14 99',
     'bateria 60', '0 bateria 60', 'câmara', 'câmara mt', '0 câmara', '0 câmara mt',
-    'coberto', 'coberto mt', '0 coberto', '0 coberto mt', 'mt 21', '0 mt 21', 'baixo estoque', ...helpQueries,
+    'coberto', 'coberto mt', '0 coberto', '0 coberto mt', 'mt 21', '0 mt 21', 'mt 80/100-14', '0 mt 80/100-14',
+    'baixo estoque', ...helpQueries,
   ];
   try {
     const first = await prisma.product.create({ data: {
