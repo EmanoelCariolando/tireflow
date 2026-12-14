@@ -2,6 +2,12 @@ import { prisma } from '../database/prisma.js';
 
 // Only the dates and fields needed by the report; never load all open pendencies.
 export const pendingSaleReportRepository = {
+  countOpenAt(end: Date) {
+    return prisma.pendingSale.count({ where: {
+      createdAt: { lt: end },
+      OR: [{ status: 'OPEN', resolvedAt: null }, { resolvedAt: { gte: end } }],
+    } });
+  },
   findByDateRange(start: Date, end: Date) {
     return prisma.pendingSale.findMany({
       where: { OR: [

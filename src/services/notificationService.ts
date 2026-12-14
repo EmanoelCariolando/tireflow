@@ -300,7 +300,7 @@ export async function sendEmployeeNotification(
   prepare: () => Promise<string | null>
 ): Promise<void> {
   if (!isIndividualChatId(chatId)) throw new Error('Invalid employee WhatsApp identifier.');
-  await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, prepare, 'employee pending reminder', false));
+  await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, prepare, 'employee notification', true));
 }
 
 function enqueuePrivateSend(send: () => Promise<void>): Promise<void> {
@@ -313,7 +313,7 @@ async function sendPrivateMessageWithRetry(
   chatId: string,
   prepare: () => string | MessageMedia | null | Promise<string | null>,
   label: string,
-  retryOnTimeout = true
+  employeeNotification = false
 ): Promise<void> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= PRIVATE_SEND_ATTEMPTS; attempt++) {
@@ -321,24 +321,20 @@ async function sendPrivateMessageWithRetry(
     if (content === null) return;
     try {
       const sent = await withTimeout(whatsappClient.sendMessage(chatId, content));
-      if (!sent && !retryOnTimeout) throw new Error('WhatsApp did not return a sent message.');
+      if (!sent && employeeNotification) throw new Error('WhatsApp did not return a sent message.');
       return;
     } catch (error) {
       lastError = error;
-      console.warn(`[NOTIFICATION] ${label} attempt ${attempt}/${PRIVATE_SEND_ATTEMPTS} failed.`, {
-        chatId,
-        error,
-      });
-      if (!retryOnTimeout && error instanceof NotificationTimeoutError) throw error;
+      const details = employeeNotification ? [] : [{ chatId, error }];
+      console.warn(`[NOTIFICATION] ${label} attempt ${attempt}/${PRIVATE_SEND_ATTEMPTS} failed.`, ...details);
+      if (employeeNotification && error instanceof NotificationTimeoutError) throw error;
       if (attempt < PRIVATE_SEND_ATTEMPTS) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
   }
 
-  console.error(`[NOTIFICATION] ${label} exhausted all retry attempts.`, {
-    chatId,
-    error: lastError,
-  });
+  const details = employeeNotification ? [] : [{ chatId, error: lastError }];
+  console.error(`[NOTIFICATION] ${label} exhausted all retry attempts.`, ...details);
   throw lastError;
 }

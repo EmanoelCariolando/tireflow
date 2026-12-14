@@ -63,7 +63,7 @@ export async function handleCurrentStockReportCommand(message: Message): Promise
 }
 
 function formatStockConfirmation(): string {
-  return '📦 *PNEUS EM ESTOQUE ATUAL (PDF)*\n\nPneus com saldo acima de zero no momento da geração, separados por aro, com quantidade e campos para conferência.\n\n1️⃣ Gerar PDF\n0️⃣ Cancelar';
+  return '📦 *PNEUS EM ESTOQUE ATUAL (PDF)*\n\nConsulte o saldo dos pneus no momento da geração, por aro e categoria.\n\n1️⃣ Gerar PDF\n0️⃣ Cancelar';
 }
 
 export async function handleMonthlyInventoryReportConversation(

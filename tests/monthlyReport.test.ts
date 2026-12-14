@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { inflateSync } from 'node:zlib';
 import { MovementType, Prisma, ProductCategory } from '@prisma/client';
 import type { ReportPendingSale } from '../src/repositories/pendingSaleReportRepository.js';
 import {
   formatCommissionReport,
-  buildDailyMovementHistory,
   formatMonthlyReport,
   getCommissionPeriod,
   getPreviousMonthPeriod,
@@ -23,6 +21,8 @@ import {
   buildMonthlyInventoryPdf,
   getTireRim,
 } from '../src/services/monthlyInventoryPdfService.js';
+import { buildMonthlyPdfData } from '../src/services/pdf/monthlyPdfData.js';
+import { pdfPages } from './pdfText.js';
 
 const joao = {
   id: 'user-joao',
@@ -104,22 +104,25 @@ test('daily history includes empty days, chronological movements and exclusive p
     movement('before', new Date(2026, 7, 31, 23, 59)),
     movement('after', period.end),
   ];
-  const history = buildDailyMovementHistory(period, records);
-  assert.equal(history.length, 3);
-  assert.equal(history[0].entries.length, 3);
-  assert.match(history[0].entries[0], /00:00 - João vendeu 2 un\. de 175\/70 R14 DYNAMO/);
-  assert.match(history[0].entries[1], /Maria deu entrada em 4 un\./);
-  assert.match(history[0].entries[2], /100,00 para R\$\s*110,00; a prazo R\$\s*120,00 para R\$\s*130,00/);
-  assert.deepEqual(history[1].entries, []);
-  assert.match(history[2].entries[0], /4 para 3 un\./);
+  const options = { period, pendingSales: [], refunds: [], openPending: 0, commissionPercent: 2, showCommissions: false };
+  const history = buildMonthlyPdfData({ ...options, movements: records });
+  assert.equal(history.days.length, 2);
+  assert.equal(history.emptyDays[0].getDate(), 2);
+  assert.equal(history.days[0].movements.length, 3);
+  assert.equal(history.saleRecords, 1);
+  const [sale, entry, price] = history.days[0].movements;
+  assert.deepEqual([sale.employee, sale.reference, sale.quantity, sale.date.getHours()], ['João', '175/70 R14', 2, 0]);
+  assert.deepEqual([entry.employee, entry.event, entry.quantity], ['Maria', 'Entrada', 4]);
+  assert.match(price.detail ?? '', /100,00 → R\$\s*110,00\nA prazo R\$\s*120,00 → R\$\s*130,00/);
+  assert.deepEqual([history.days[1].movements[0].previousStock, history.days[1].movements[0].newStock], [4, 3]);
   assert.equal(records[0].id, 'price');
   for (const observation of [null, 'invalid JSON', '{}', 'null']) {
-    const legacy = buildDailyMovementHistory(period, [movement('legacy', period.start, {
+    const legacy = buildMonthlyPdfData({ ...options, movements: [movement('legacy', period.start, {
       type: MovementType.PRICE_CHANGE, observation,
-    })]);
-    assert.match(legacy[0].entries[0], /detalhes anteriores não disponíveis/);
+    })] });
+    assert.equal(legacy.days[0].movements[0].detail, undefined);
   }
-  assert.equal(buildDailyMovementHistory(getPreviousMonthPeriod(new Date(2028, 2, 1)), []).length, 29);
+  assert.equal(buildMonthlyPdfData({ ...options, period: getPreviousMonthPeriod(new Date(2028, 2, 1)), movements: [] }).emptyDays.length, 29);
 });
 
 test('pending history tracks opening, zero stock, later sale and return on the actual days', () => {
@@ -135,16 +138,19 @@ test('pending history tracks opening, zero stock, later sale and return on the a
   const refill = movement('refill', new Date(2026, 8, 2, 8), {
     type: MovementType.ENTRY, quantity: 5, previousStock: 0, newStock: 5, supplier: 'Fornecedor teste', invoiceNumber: '123',
   });
-  const history = buildDailyMovementHistory(period, [sale, refill], [pending]);
-  assert.match(history[0].entries[0], /Laudemy abriu a pendência para Manel/);
-  assert.match(history[0].entries[0], /ESTOQUE ZERADO pela reserva/);
-  assert.doesNotMatch(history[0].entries[0], /fechou|vendeu/);
-  assert.match(history[1].entries[0], /Fornecedor teste.*Nota: 123.*ESTOQUE REPOSTO/);
-  assert.match(history[3].entries[0], /João vendeu 2 un\..*e fechou a pendência, aberta em 01\/09\/2026/);
+  const options = { period, pendingSales: [pending], refunds: [], openPending: 0, commissionPercent: 2, showCommissions: true };
+  const history = buildMonthlyPdfData({ ...options, movements: [sale, refill] });
+  const [opening, replenishment, completed] = history.days.map(day => day.movements[0]);
+  assert.deepEqual([opening.employee, opening.event, opening.newStock, opening.commission], ['Laudemy', 'Reserva', 0, undefined]);
+  assert.match(opening.detail ?? '', /Manel/);
+  assert.deepEqual([replenishment.event, replenishment.detail], ['Reposição', 'Fornecedor teste · Nota 123']);
+  assert.equal(completed.employee, 'João');
+  assert.equal(completed.event, 'Pendência concluída');
+  assert.match(completed.detail ?? '', /01\/09\/2026/);
   assert.doesNotMatch(JSON.stringify(history), /#PD-/);
-  assert.doesNotMatch(history[3].entries[0], /ESTOQUE ZERADO|Estoque: 2 para 0/);
-  assert.match(history[3].entries[0], /600,00.*PIX/);
-  assert.deepEqual(history[4].entries, []);
+  assert.deepEqual([completed.value, completed.payment, completed.previousStock, completed.newStock], [600, 'PIX', null, null]);
+  assert.deepEqual(history.emptyDays.map(date => date.getDate()), [3, 5]);
+  assert.equal(history.commission, 12);
   const summary = summarizeMonthlyReport(period, [sale, refill], [], 2, false, [pending]);
   assert.equal(summary.saleCount, 1);
   assert.equal(summary.totalRevenue, 600);
@@ -153,29 +159,23 @@ test('pending history tracks opening, zero stock, later sale and return on the a
   assert.equal(summary.zeroStockProducts[0].endedAtZero, false);
 
   const closingPeriod = { ...period, start: new Date(2026, 8, 4) };
-  const closingHistory = buildDailyMovementHistory(closingPeriod, [sale], [pending]);
-  assert.equal(closingHistory[0].entries.length, 1);
-  assert.match(closingHistory[0].entries[0], /aberta em 01\/09\/2026/);
+  const closingHistory = buildMonthlyPdfData({ ...options, period: closingPeriod, movements: [sale] });
+  assert.equal(closingHistory.days[0].movements.length, 1);
+  assert.match(closingHistory.days[0].movements[0].detail ?? '', /Reserva de 01\/09\/2026/);
   assert.equal(summarizeMonthlyReport(closingPeriod, [sale], [], 2, false, [pending]).zeroStockProducts.length, 0);
   const returned = { ...pending, status: 'RETURNED' as const, completedSaleGroupCode: null };
   const returnMovement = movement('returned', pending.resolvedAt!, { type: MovementType.ADJUSTMENT,
     quantity: 2, previousStock: 0, newStock: 2, observation: 'Retorno da pendência #PD-000001',
     reason: 'Produto não vendido e devolvido ao estoque' });
-  const returns = buildDailyMovementHistory(period, [returnMovement], [returned]);
-  assert.equal(returns[3].entries.length, 1);
-  assert.match(returns[3].entries[0], /João devolveu 2 un\..*fechou a pendência sem venda.*ESTOQUE REPOSTO/);
+  const returns = buildMonthlyPdfData({ ...options, movements: [returnMovement], pendingSales: [returned] });
+  assert.equal(returns.days[1].movements.length, 1);
+  const returnedRow = returns.days[1].movements[0];
+  assert.deepEqual([returnedRow.employee, returnedRow.event, returnedRow.newStock], ['João', 'Pendência encerrada sem venda', 2]);
   assert.doesNotMatch(JSON.stringify(returns), /#PD-/);
-  const openingOnly = buildDailyMovementHistory({ ...period, end: new Date(2026, 8, 2) }, [sale], [pending]);
-  assert.equal(openingOnly[0].entries.length, 1);
-  assert.doesNotMatch(openingOnly[0].entries[0], /fechou/);
+  const openingOnly = buildMonthlyPdfData({ ...options, period: { ...period, end: new Date(2026, 8, 2) }, movements: [] });
+  assert.equal(openingOnly.days[0].movements.length, 1);
+  assert.equal(openingOnly.days[0].movements[0].event, 'Reserva');
 });
-
-function pdfPageTexts(pdf: Buffer): string[] {
-  return [...pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((match) => {
-    const stream = inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1');
-    return [...stream.matchAll(/<([0-9a-f]+)>/gi)].map((text) => Buffer.from(text[1], 'hex').toString('latin1')).join('');
-  });
-}
 
 test('monthly PDF paginates complete daily history and keeps it out of current stock PDF', async () => {
   const period = { start: new Date(2026, 8, 1), end: new Date(2026, 8, 3), key: 'test' };
@@ -184,23 +184,60 @@ test('monthly PDF paginates complete daily history and keeps it out of current s
     product: { ...productOne, description: `REGISTRO${String(index).padStart(3, '0')} ${'Descricao longa '.repeat(index === 90 ? 500 : 5)}` },
   }));
   const report = summarizeMonthlyReport(period, records, [], 2, false);
-  report.dailyHistory = buildDailyMovementHistory(period, records);
-  const input = { report, products: [], branchName: 'TESTE', generatedAt: period.end };
+  const details = buildMonthlyPdfData({ period, movements: records, pendingSales: [], refunds: [], openPending: 0,
+    commissionPercent: 2, showCommissions: false });
+  const input = { report, details, products: [], branchName: 'TESTE', generatedAt: period.end };
   const pdf = await buildMonthlyInventoryPdf(input);
-  const pages = pdfPageTexts(pdf);
-  const text = pages.join('');
-  assert.match(text, /HISTÓRICO DO PERÍODO/);
-  assert.match(text, /PRODUTOS MAIS VENDIDOS/);
-  assert.match(text, /DIA 02\/09\/2026Sem movimentação/);
+  const pages = pdfPages(pdf);
+  const text = pages.map(page => page.text).join('\n');
+  assert.match(text, /Histórico de movimentações/);
+  assert.match(text, /Produtos mais vendidos/);
+  assert.match(text, /Dias sem movimentação · 02\/09/);
   for (let index = 0; index < 180; index++) {
     assert.ok(text.includes(`REGISTRO${String(index).padStart(3, '0')}`));
   }
   assert.ok(pages.length > 5 && pages.length < 35, `Unexpected page count: ${pages.length}`);
-  assert.ok(pages.every((page) => page.includes('Página') && page.length > 80));
+  assert.ok(pages.every(({ text }, index) => text.includes(`Página ${index + 1} de ${pages.length}`) && text.length > 80));
+  for (const page of pages.filter(page => page.text.includes('REGISTRO'))) {
+    assert.match(page.text, /Hora \/ Responsável/);
+    assert.ok(page.lines.every(({ x, y }) => x >= 32 && x <= 562 && y > 9 && y < 823));
+  }
   assert.ok(pdf.length < 500_000);
-  const stock = pdfPageTexts(await buildMonthlyInventoryPdf({ ...input, mode: 'stock' })).join('');
-  assert.doesNotMatch(stock, /HISTÓRICO DO PERÍODO|REGISTRO/);
-  assert.match(stock, /PNEUS EM ESTOQUE ATUAL/);
+  const stock = pdfPages(await buildMonthlyInventoryPdf({ ...input, mode: 'stock' })).map(page => page.text).join('\n');
+  assert.doesNotMatch(stock, /Histórico de movimentações|REGISTRO/);
+  assert.match(stock, /Backup diário de estoque/);
+});
+
+test('stock backup keeps all rows, repeats column headings and never splits normal product descriptions', async () => {
+  const period = getPreviousMonthPeriod(new Date(2026, 11, 1, 8));
+  const report = { period, bestSellers: [], zeroStockProducts: [], showStockLocations: true };
+  const products = Array.from({ length: 190 }, (_, index) => ({ id: String(index), reference: `${80 + index}/90-${index < 95 ? 14 : 17}`,
+    description: `REG${String(index).padStart(3, '0')} ${'Descrição de teste com acentuação e traços. '.repeat(6)}FIM${String(index).padStart(3, '0')}`,
+    stock: index + 1, stockLocation: 'W3', category: ProductCategory.MOTORCYCLE_TIRE }));
+  const input = { report, products, branchName: 'UNIDADE ÁGUA BRANCA', generatedAt: new Date('2026-12-01T03:10:00Z'), mode: 'stock' as const };
+  const pdf = await buildMonthlyInventoryPdf(input);
+  const pages = pdfPages(pdf);
+  assert.ok(pages.length > 5);
+  const allText = pages.map(page => page.text).join('\n');
+  assert.match(allText, /190 registros · 18\.145 unidades/);
+  assert.match(allText, /UNIDADE ÁGUA BRANCA/);
+  assert.match(allText, /01\/12\/2026 às 00:10/);
+  assert.doesNotMatch(allText, /W3|Diferença|Contado/);
+  assert.match(pdf.toString('latin1'), /\/FontFile2/);
+  for (const [index, page] of pages.entries()) {
+    assert.equal((page.text.match(/Referência\nDescrição\nSaldo/g) ?? []).length, 1);
+    assert.match(page.text, /Pneus de moto · Aro (14|17)/);
+    assert.ok(page.text.includes(`Página ${index + 1} de ${pages.length}`));
+    for (const match of page.text.matchAll(/REG(\d{3})/g)) assert.ok(page.text.includes(`FIM${match[1]}`));
+  }
+  assert.equal((allText.match(/REG\d{3}/g) ?? []).length, 190);
+  assert.equal((allText.match(/FIM\d{3}/g) ?? []).length, 190);
+  const one = pdfPages(await buildMonthlyInventoryPdf({ ...input, products: products.slice(0, 1) }));
+  assert.equal(one.length, 1);
+  assert.match(one[0].text, /REG000/);
+  const empty = pdfPages(await buildMonthlyInventoryPdf({ ...input, branchName: 'UNIDADE B', products: [] }));
+  assert.equal(empty.length, 1);
+  assert.match(empty[0].text, /UNIDADE B[\s\S]*0 registros · 0 unidades[\s\S]*Nenhum pneu ativo/);
 });
 
 test('counts grouped item movements as one sale while preserving units and revenue', () => {
@@ -229,6 +266,23 @@ test('counts grouped item movements as one sale while preserving units and reven
   assert.equal(summary.unitsSold, 2);
   assert.equal(summary.totalRevenue, 350);
   assert.equal(summary.paymentTotals.PIX, 350);
+});
+
+test('PDF numbers preserve mixed payments and distinguish unavailable commission from a confirmed zero', () => {
+  const period = getPreviousMonthPeriod(new Date(2026, 7, 1, 8));
+  const movements = [
+    movement('no-value', new Date(2026, 6, 4, 11), { quantity: 1, paymentMethod: 'PIX', commissionPercent: new Prisma.Decimal(2) }),
+    movement('mixed', new Date(2026, 6, 5, 10), { quantity: 2, totalValue: new Prisma.Decimal(1_234_567.89), paymentMethod: 'Misto',
+      paymentDetails: '[{"method":"PIX","amount":100}]', commissionPercent: new Prisma.Decimal(1) }),
+    movement('city-hall', new Date(2026, 6, 6, 10), { quantity: 1, totalValue: new Prisma.Decimal(100), paymentMethod: 'Nota', isCityHallSale: true }),
+  ];
+  const data = buildMonthlyPdfData({ period, movements, pendingSales: [], refunds: [], openPending: 3, commissionPercent: 2, showCommissions: true });
+  assert.deepEqual(data.payments, [{ label: 'Misto', total: 1_234_567.89 }, { label: 'Nota', total: 100 }]);
+  assert.equal(data.commission, null);
+  assert.equal(data.days[0].commission, null);
+  assert.equal(data.days[1].commission, 12345.68);
+  assert.equal(data.days[2].commission, 0);
+  assert.equal(data.openPending, 3);
 });
 
 test('sends only the financial summary in text and moves inventory details to a PDF', async () => {
@@ -337,10 +391,10 @@ test('sends only the financial summary in text and moves inventory details to a 
   const mediaBoxes = [...pdfSource.matchAll(/\/MediaBox \[([^\]]+)\]/g)].map(
     (match) => match[1]
   );
-  assert.ok(pageCount >= 3);
+  assert.ok(pageCount >= 2);
   assert.ok(pageCount <= 10, `PDF should not contain overflow pages; received ${pageCount}`);
   assert.equal(mediaBoxes.length, pageCount);
-  assert.ok(mediaBoxes.every((mediaBox) => mediaBox === '0 0 841.89 595.28'));
+  assert.ok(mediaBoxes.every((mediaBox) => mediaBox === '0 0 595.28 841.89'));
   assert.ok(pdf.length > 5_000 && pdf.length < 2_000_000);
 
   const overflowPdf = await buildMonthlyInventoryPdf({
@@ -366,6 +420,7 @@ test('identifies passenger, truck and agricultural tire rims for inventory group
   assert.equal(getTireRim('295/80R22.5'), 22.5);
   assert.equal(getTireRim('8.3/24'), 24);
   assert.equal(getTireRim('10-16.5'), 16.5);
+  assert.equal(getTireRim('80/100-14'), 14);
   assert.equal(getTireRim('RODA 17.5X6.00'), 17.5);
   assert.equal(getTireRim('RODA'), null);
 });
@@ -401,10 +456,8 @@ test('excludes city hall invoices from commission without removing their revenue
   assert.equal(summary.sellers[0]?.commission, 8);
   const report = formatCommissionReport(summary);
   assert.match(report, /Período: 01\/07\/2026 a 31\/07\/2026/);
-  assert.match(report, /Vendas: \*2\* \| Itens: \*3\* \| Total: \*R\$1000,00\*/);
-  assert.match(report, /Comissão 2%: \*R\$8,00\* \(base R\$400,00\)/);
-  assert.match(report, /Comissão 1%: \*R\$0,00\* \(base R\$0,00\)/);
-  assert.match(report, /Prefeitura 0%: \*R\$600,00\*/);
+  assert.match(report, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$0,00\*\nComissão 2%: \*R\$8,00\*/);
+  assert.doesNotMatch(report, /Vendas:|Itens:|Prefeitura|\(base/);
   assert.match(report, /Comissão total: \*R\$8,00\*/);
 });
 
@@ -441,9 +494,26 @@ test('pays 2 percent on regular sales and 1 percent on discounted sales', () => 
   assert.equal(seller.commission, 25);
 
   const report = formatCommissionReport(summary);
-  assert.match(report, /Comissão 2%: \*R\$20,00\* \(base R\$1000,00\)/);
-  assert.match(report, /Comissão 1%: \*R\$5,00\* \(base R\$500,00\)/);
-  assert.match(report, /Prefeitura 0%: \*R\$200,00\*/);
+  assert.match(report, /João\*\nComissão 1%: \*R\$5,00\*\nComissão 2%: \*R\$20,00\*\n💰 Comissão total: \*R\$25,00\*/);
+  const withSecondSeller = summarizeCommissionReport(period, [...sales,
+    movement('second-seller-sale', new Date(2026, 7, 12, 10, 0), {
+      user: maria, totalValue: new Prisma.Decimal(100), commissionPercent: new Prisma.Decimal(1),
+    }),
+  ], 2);
+  const teamReport = formatCommissionReport(withSecondSeller, true);
+  assert.match(teamReport, /PRÉVIA DE COMISSÕES/);
+  assert.match(teamReport, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$6,00\*\nComissão 2%: \*R\$20,00\*\n💰 Comissão total: \*R\$26,00\*/);
+  assert.match(teamReport, /Maria\*\nComissão 1%: \*R\$1,00\*\nComissão 2%: \*R\$0,00\*/);
+});
+
+test('shows a rounding difference without changing the commission total', () => {
+  const period = getCommissionPeriod(new Date(2026, 8, 20, 8, 0));
+  const sales = [
+    movement('round-two', new Date(2026, 7, 10), { totalValue: new Prisma.Decimal(0.25), commissionPercent: new Prisma.Decimal(2) }),
+    movement('round-one', new Date(2026, 7, 11), { totalValue: new Prisma.Decimal(0.50), commissionPercent: new Prisma.Decimal(1) }),
+  ];
+  const report = formatCommissionReport(summarizeCommissionReport(period, sales, 2));
+  assert.match(report, /Comissão 1%: \*R\$0,01\*\nComissão 2%: \*R\$0,01\*\nAjuste de arredondamento: \*-R\$0,01\*\n💰 Comissão total: \*R\$0,01\*/);
 });
 
 test('applies 1 percent by category to historical sales and preserves zero commission', () => {
@@ -549,7 +619,7 @@ test('closes commissions for the complete previous calendar month and sends on d
   assert.equal(isCommissionReportDue(new Date(2026, 8, 20, 8, 0), '25:00'), false);
 });
 
-test('monthly scheduler sends only through the required private boss channel', () => {
+test('monthly scheduler keeps management reports on the required private boss channel', () => {
   const source = readFileSync(
     path.join(process.cwd(), 'src', 'services', 'monthlyReportScheduler.ts'),
     'utf8'

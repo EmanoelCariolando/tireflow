@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Message } from 'whatsapp-web.js';
 import type { ClosingSnapshot } from '../src/services/financialService.js';
+import { pdfPages } from './pdfText.js';
 
 test('financial reversals, physical returns and immutable commission closings use an isolated ledger', async t => {
   assert.equal(process.env.NODE_ENV, 'test');
@@ -21,7 +22,7 @@ test('financial reversals, physical returns and immutable commission closings us
   const { getFinancialSession, clearFinancialSession } = await import('../src/utils/financialSessionStore.js');
   const { hasActiveOperationSession, clearAllOperationSessions } = await import('../src/utils/operationSessionCoordinator.js');
   const { buildTodayReport } = await import('../src/services/reportService.js');
-  const { buildMonthlyReport, buildCommissionReportForPeriod } = await import('../src/services/monthlyReportService.js');
+  const { buildMonthlyReport, buildCommissionReportForPeriod, buildMonthlyReportDelivery, buildInventoryReportPdf } = await import('../src/services/monthlyReportService.js');
   const { getFinancialPeriod } = await import('../src/utils/financialPeriod.js');
   const { findFinancialRefunds } = await import('../src/repositories/financialLedgerRepository.js');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-02T12:00:00-03:00') });
@@ -105,6 +106,16 @@ test('financial reversals, physical returns and immutable commission closings us
       const texts = JSON.parse(utc.stdout.trim().split('\n').at(-1)!);
       assert.deepEqual(texts.financial, [august!.financialText]);
       assert.equal(texts.commission, august!.commissionText);
+      const privateReport = await buildMonthlyReportDelivery(new Date('2026-09-02T12:00:00-03:00'));
+      const groupReport = await buildInventoryReportPdf(getFinancialPeriod('2026-08'));
+      assert.equal(privateReport.financialMessage, august!.financialText);
+      const privatePdf = pdfPages(privateReport.pdfBuffer).map(page => page.text).join('\n');
+      const groupPdf = pdfPages(groupReport.pdfBuffer).map(page => page.text).join('\n');
+      assert.match(privatePdf, /Comissão total\nR\$\s*2,00/);
+      assert.match(privatePdf, /Comissão R\$\s*2,00/);
+      assert.match(groupPdf, /Comissão total\n—/);
+      assert.doesNotMatch(groupPdf, /Comissão R\$/);
+      for (const report of [privatePdf, groupPdf]) assert.match(report, /Faturamento\nR\$\s*100,00/);
     });
 
     await t.test('remaining reversal conserves cents and only physically returned items increase stock', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inflateSync } from 'node:zlib';
 import { ProductCategory } from '@prisma/client';
+import { prisma } from '../src/database/prisma.js';
 import type { Message, MessageMedia } from 'whatsapp-web.js';
 import { productRepository } from '../src/repositories/productRepository.js';
 import { movementRepository } from '../src/repositories/movementRepository.js';
@@ -10,14 +10,10 @@ import { buildCurrentStockReportPdf, buildInventoryReportPdf } from '../src/serv
 import { handleCurrentStockReportCommand, handleMonthlyInventoryReportConversation } from '../src/commands/monthlyInventoryReportCommand.js';
 import { getMonthlyInventoryReportSession, clearMonthlyInventoryReportSession } from '../src/utils/monthlyInventoryReportSessionStore.js';
 import { handleMenuCommand, handleMenuSelection } from '../src/commands/menuCommand.js';
+import { pdfPages } from './pdfText.js';
 
 function pdfText(buffer: Buffer): string {
-  return [...buffer.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
-    .map((match) => inflateSync(Buffer.from(match[1]!, 'latin1')).toString('latin1'))
-    .flatMap((stream) => [...stream.matchAll(/\[([^\]]+)\] TJ/g)]
-      .map((line) => [...line[1]!.matchAll(/<([0-9a-f]+)>/gi)]
-        .map((hex) => Buffer.from(hex[1]!, 'hex').toString('latin1')).join('')))
-    .join('\n');
+  return pdfPages(buffer).map(page => page.text).join('\n');
 }
 
 test('stock PDF reads current tires without consulting movement history; monthly PDF never queries current stock', async (t) => {
@@ -30,16 +26,23 @@ test('stock PDF reads current tires without consulting movement history; monthly
   ]);
   const stock = await buildCurrentStockReportPdf(new Date(2026, 8, 28, 18));
   const text = pdfText(stock.pdfBuffer);
+  assert.match(text, /Backup diário de estoque/);
+  assert.match(text, /2 registros · 9 unidades/);
+  assert.match(text, /Referência\nDescrição\nSaldo/);
   assert.match(text, /PNEU TESTE ATUAL/);
   assert.match(text, /PNEU MOTO ATUAL/);
-  assert.doesNotMatch(text, /BATERIA EXCLUIDA|MAIS VENDIDOS|ZERARAM NO/);
+  assert.doesNotMatch(text, /BATERIA EXCLUIDA|Produtos mais vendidos|Contado|Diferença|Conferência/i);
   assert.equal(stock.pdfFileName, 'pneus-estoque-atual-2026-09-28.pdf');
   t.mock.restoreAll();
   const pendingQuery = t.mock.method(pendingSaleReportRepository, 'findByDateRange', async () => []);
+  t.mock.method(pendingSaleReportRepository, 'countOpenAt', async () => 0);
   t.mock.method(productRepository, 'findActiveWithPositiveStock', async () => { throw new Error('Must not load stock'); });
   t.mock.method(movementRepository, 'findByDateRange', async () => []);
+  const findRefunds = prisma.saleReversal.findMany;
+  prisma.saleReversal.findMany = (async () => []) as typeof findRefunds;
+  t.after(() => { prisma.saleReversal.findMany = findRefunds; });
   const monthly = await buildInventoryReportPdf({ start: new Date(2026, 8, 1), end: new Date(2026, 8, 29), key: 'test' });
-  assert.match(pdfText(monthly.pdfBuffer), /MAIS VENDIDOS/);
+  assert.match(pdfText(monthly.pdfBuffer), /Produtos mais vendidos/);
   assert.equal(pendingQuery.mock.callCount(), 1);
   assert.doesNotMatch(pdfText(monthly.pdfBuffer), /CONTADO|PNEUS EM ESTOQUE ATUAL/);
 });

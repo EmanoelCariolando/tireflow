@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { applyInstallationUpdate, hasIncompleteUpdate, readLastAppliedUpdate } from '../src/control/applyUpdate.js';
 import { createController } from '../src/control/app.js';
 import type { BackupStatus, CommandRunner, ServiceStatus } from '../src/control/operations.js';
-import { resolveProductionBranch } from '../src/control/updates.js';
+import { previewUpdate, resolveProductionBranch } from '../src/control/updates.js';
 
 const current = 'a'.repeat(40);
 const latest = 'b'.repeat(40);
-const approved = { current, latest, branch: 'master', available: true };
+const approved = { current, latest, branch: 'master', available: true, latestSubject: 'Melhora a consulta de pneus' };
 const backup: BackupStatus = { verification: 'verified', createdAt: '2026-12-07T15:00:00Z', verifiedAt: '2026-12-07T15:00:01Z', photoFiles: 0 };
 
 async function installation(t: TestContext, options: {
@@ -42,6 +42,7 @@ async function installation(t: TestContext, options: {
       case 'branch': return approved.branch;
       case 'rev-parse': return args[3] === '--show-toplevel' ? options.foreign ? path.dirname(root) : root : args.at(-1) === 'FETCH_HEAD' ? latest : head;
       case 'ls-remote': return `${options.advanced ? 'c'.repeat(40) : latest}\trefs/heads/master`;
+      case 'show': assert.equal(args.at(-2), latest); return `${approved.latestSubject}\n`;
       case 'status': return options.dirty ? ' M package.json' : '';
       case 'fetch': assert.equal(args.at(-1), 'refs/heads/master'); calls.push('fetch'); return '';
       case 'merge-base':
@@ -89,6 +90,31 @@ test('the panel uses the configured branch or the default branch of the installa
   assert.equal(await resolveProductionBranch('/synthetic', null, async () => 'refs/heads/master\n'), null);
 });
 
+test('previews the subject of the exact remote commit and keeps the hash if the subject is unavailable', async () => {
+  for (const availableAfterFetch of [true, false]) {
+    let fetched = false;
+    const result = await previewUpdate('/synthetic', 'master', async (_file, args) => {
+      switch (args[2]) {
+        case 'remote': return 'https://github.com/example/tireflow.git';
+        case 'branch': return 'master';
+        case 'rev-parse': return current;
+        case 'ls-remote': return `${latest}\trefs/heads/master`;
+        case 'fetch':
+          assert.deepEqual(args.slice(3), ['--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', 'origin', 'refs/heads/master']);
+          fetched = true;
+          return '';
+        case 'show':
+          assert.equal(args.at(-2), latest);
+          if (!fetched || !availableAfterFetch) throw new Error('Commit object unavailable');
+          return `${approved.latestSubject}\n`;
+        default: throw new Error(`Unexpected Git subcommand: ${args[2]}`);
+      }
+    });
+    assert.equal(fetched, true);
+    assert.deepEqual(result, { ...approved, latestSubject: availableAfterFetch ? approved.latestSubject : null });
+  }
+});
+
 test('applies only the checked fast-forward after a verified backup and restores the initial service state', async (t) => {
   for (const offline of [false, true]) {
     const { apply, calls, root, dependencies } = await installation(t, { offline });
@@ -96,9 +122,24 @@ test('applies only the checked fast-forward after a verified backup and restores
     assert.deepEqual(calls, ['fetch', ...(offline ? [] : ['stop']), 'backup', 'merge', 'ci', 'prisma:generate', 'build', 'prisma:migrate:deploy', 'check:runtime', ...(offline ? [] : ['start'])]);
     assert.equal((await dependencies.service.status()).state, offline ? 'offline' : 'online');
     assert.equal(await hasIncompleteUpdate(root), false);
-    assert.equal(await readLastAppliedUpdate(root), installedAt);
+    assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt });
     assert.equal(startFailed, false);
   }
+});
+
+test('recovers the commit subject from Git for records created before subjects were stored', async (t) => {
+  assert.equal(process.env.NODE_ENV, 'test');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tireflow-panel-update-record-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=Synthetic', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgSign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init');
+  git('commit', '--allow-empty', '-m', approved.latestSubject);
+  const commit = git('rev-parse', 'HEAD');
+  const installedAt = '2026-12-08T10:00:00.000Z';
+  await mkdir(path.join(root, 'data'));
+  await writeFile(path.join(root, 'data', 'control-update-completed.json'), JSON.stringify({ commit, installedAt }));
+  assert.deepEqual(await readLastAppliedUpdate(root), { commit, installedAt, subject: approved.latestSubject });
 });
 
 test('rejects stale, dirty, divergent or wrong repositories before touching the running service', async (t) => {
@@ -167,7 +208,7 @@ test('a validated update remains installed when NSSM fails to restart the bot', 
   const result = await apply();
   assert.equal(result.startFailed, true);
   assert.equal(await hasIncompleteUpdate(root), false);
-  assert.equal(await readLastAppliedUpdate(root), result.installedAt);
+  assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt: result.installedAt });
   assert.equal((await dependencies.service.status()).state, 'offline');
 });
 
@@ -180,7 +221,11 @@ test('requires a server-side preview and exposes the time of the last successful
       if (githubUnavailable) throw new Error('Synthetic GitHub failure');
       return approved;
     },
-    applyUpdate: async (preview) => { assert.deepEqual(preview, approved); installed++; return { installedAt: backup.createdAt!, startFailed: false }; },
+    applyUpdate: async (preview) => {
+      assert.deepEqual(preview, approved);
+      installed++;
+      return { commit: latest, subject: approved.latestSubject, installedAt: backup.createdAt!, startFailed: false };
+    },
     overview: async () => ({ version: null, whatsappConnected: null, uptimeSeconds: null, lastUpdate: null }),
   });
   assert.equal((await controller.status()).updateCheckedAt, null);
@@ -189,7 +234,10 @@ test('requires a server-side preview and exposes the time of the last successful
   const checkedAt = (await controller.status()).updateCheckedAt;
   assert.ok(checkedAt && Number.isFinite(Date.parse(checkedAt)));
   await assert.rejects(controller.action('apply-update', current), /Verifique/);
-  assert.match((await controller.action('apply-update', latest)).message, /instalado e validado/);
+  const { message, startFailed } = await controller.action('apply-update', latest);
+  assert.match(message, /Atualização concluída.*instalado e validado — Melhora a consulta de pneus/);
+  assert.equal(startFailed, false);
+  assert.equal((await controller.status()).activities.at(-1)?.message, message);
   assert.equal((await controller.status()).update?.available, false);
   githubUnavailable = true;
   await assert.rejects(controller.action('check-update'), /GitHub failure/);

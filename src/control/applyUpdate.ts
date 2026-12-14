@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CONTROL_UPDATE_PENDING_FILE } from '../config/appPaths.js';
 import { type BackupStatus, type CommandRunner, type ServiceController, runCommand } from './operations.js';
 import { ControlError } from './server.js';
-import { checkUpdate, type UpdateStatus } from './updates.js';
+import { checkUpdate, readCommitSubject, type UpdateStatus } from './updates.js';
 
 export const INCOMPLETE_UPDATE_MESSAGE = 'Há uma atualização interrompida ou em andamento. Confira o backup e recupere a instalação antes de iniciar o bot ou tentar outra atualização.';
 const pendingPath = (root: string) => path.join(root, CONTROL_UPDATE_PENDING_FILE);
@@ -17,10 +17,16 @@ export async function hasIncompleteUpdate(root: string): Promise<boolean> {
   }
 }
 
-export async function readLastAppliedUpdate(root: string): Promise<string | null> {
+export interface LastAppliedUpdate { installedAt: string; commit: string | null; subject: string | null }
+
+export async function readLastAppliedUpdate(root: string): Promise<LastAppliedUpdate | null> {
   try {
-    const state = JSON.parse(await readFile(completedPath(root), 'utf8')) as { installedAt?: unknown };
-    return typeof state.installedAt === 'string' && Number.isFinite(Date.parse(state.installedAt)) ? state.installedAt : null;
+    const state = JSON.parse(await readFile(completedPath(root), 'utf8')) as Partial<LastAppliedUpdate>;
+    if (typeof state.installedAt !== 'string' || !Number.isFinite(Date.parse(state.installedAt))) return null;
+    const commit = typeof state.commit === 'string' && /^[a-f0-9]{40}$/.test(state.commit) ? state.commit : null;
+    const subject = typeof state.subject === 'string' && state.subject ? state.subject
+      : commit ? await readCommitSubject(root, commit) : null;
+    return { installedAt: state.installedAt, commit, subject };
   } catch { return null; }
 }
 
@@ -30,7 +36,7 @@ interface UpdateDependencies {
   run?: CommandRunner;
 }
 
-export interface InstalledUpdate { installedAt: string; startFailed: boolean }
+export interface InstalledUpdate extends LastAppliedUpdate { commit: string; startFailed: boolean }
 
 export async function applyInstallationUpdate(root: string, approved: UpdateStatus, dependencies: UpdateDependencies): Promise<InstalledUpdate> {
   if (await hasIncompleteUpdate(root)) throw new ControlError(INCOMPLETE_UPDATE_MESSAGE);
@@ -81,7 +87,7 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
 
   let updating = false;
   let step = 'parar o serviço';
-  let installedAt: string;
+  let installed: Omit<InstalledUpdate, 'startFailed'>;
   try {
     if (wasOnline) await service.control('stop');
     step = 'criar e verificar o backup';
@@ -118,9 +124,9 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
     await npm('run', 'check:runtime');
 
     step = 'registrar a conclusão';
-    installedAt = new Date().toISOString();
+    installed = { commit: fresh.latest, installedAt: new Date().toISOString(), subject: await readCommitSubject(root, fresh.latest, run) };
     const completed = completedPath(root);
-    await writeFile(`${completed}.tmp`, JSON.stringify({ commit: fresh.latest, installedAt, backupCreatedAt: backup.createdAt }), 'utf8');
+    await writeFile(`${completed}.tmp`, JSON.stringify({ ...installed, backupCreatedAt: backup.createdAt }), 'utf8');
     await rename(`${completed}.tmp`, completed);
     await unlink(marker);
   } catch {
@@ -148,7 +154,7 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
   // Only the validated installation may start once the durable guard is gone.
   if (wasOnline) {
     try { await service.control('start'); }
-    catch { return { installedAt, startFailed: true }; }
+    catch { return { ...installed, startFailed: true }; }
   }
-  return { installedAt, startFailed: false };
+  return { ...installed, startFailed: false };
 }

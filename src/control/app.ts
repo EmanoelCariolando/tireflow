@@ -1,9 +1,9 @@
-import { INCOMPLETE_UPDATE_MESSAGE, type InstalledUpdate } from './applyUpdate.js';
+import { INCOMPLETE_UPDATE_MESSAGE, type InstalledUpdate, type LastAppliedUpdate } from './applyUpdate.js';
 import { ControlError, OperationGate, type Action } from './server.js';
 import type { BackupStatus, ServiceStatus } from './operations.js';
 import type { UpdateStatus } from './updates.js';
 
-interface Overview { version: string | null; whatsappConnected: boolean | null; uptimeSeconds: number | null; lastUpdate: string | null }
+interface Overview { version: string | null; whatsappConnected: boolean | null; uptimeSeconds: number | null; lastUpdate: LastAppliedUpdate | null }
 interface ControllerDependencies {
   service: { status(): Promise<ServiceStatus>; control(action: 'start' | 'stop' | 'restart'): Promise<{ message: string }> };
   backup(action: 'create' | 'inspect'): Promise<BackupStatus>;
@@ -39,13 +39,14 @@ export function createController(dependencies: ControllerDependencies) {
         catch { backup = { createdAt: null, verifiedAt: null, verification: 'unavailable', photoFiles: null }; }
       });
     },
-    action(action: Action, expectedCommit?: string): Promise<{ message: string }> {
+    action(action: Action, expectedCommit?: string): Promise<{ message: string; startFailed?: boolean }> {
       return gate.run(action, async () => {
         try {
           if (['start', 'restart', 'backup', 'apply-update'].includes(action) && await dependencies.hasIncompleteUpdate?.()) {
             throw new ControlError(INCOMPLETE_UPDATE_MESSAGE);
           }
           let message: string;
+          let startFailed: boolean | undefined;
           if (action === 'backup') {
             backup = await dependencies.backup('create');
             if (backup.verification !== 'verified') throw new ControlError('Backup não foi verificado. Solicite inspeção antes de continuar.');
@@ -64,14 +65,16 @@ export function createController(dependencies: ControllerDependencies) {
             const approved = update;
             update = null;
             const installed = await dependencies.applyUpdate(approved);
-            update = { ...approved, current: approved.latest, available: false };
+            update = { ...approved, current: installed.commit, latestSubject: installed.subject, available: false };
             backupCheckedAt = 0;
-            message = `Commit ${approved.latest.slice(0, 10)} instalado e validado. ` + (installed.startFailed
+            const subject = installed.subject ? ` — ${installed.subject}` : '';
+            startFailed = installed.startFailed;
+            message = `Atualização concluída. Commit ${installed.commit.slice(0, 10)} instalado e validado${subject}. ` + (startFailed
               ? 'O bot não iniciou. Confira o serviço e os logs antes de iniciar novamente.'
               : 'Reinicie o painel para carregar mudanças da interface.');
           } else { message = (await dependencies.service.control(action)).message; }
-          record(labels[action], true);
-          return { message };
+          record(action === 'apply-update' ? message : labels[action], true);
+          return { message, startFailed };
         } catch (error) {
           record(`${labels[action]}: falhou`, false);
           throw error;

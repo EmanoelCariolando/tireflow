@@ -2,7 +2,15 @@ import type { CommandRunner } from './operations.js';
 import { runCommand } from './operations.js';
 import { ControlError } from './server.js';
 
-export interface UpdateStatus { current: string; latest: string; branch: string; available: boolean }
+export interface UpdateStatus { current: string; latest: string; branch: string; available: boolean; latestSubject?: string | null }
+
+export async function readCommitSubject(root: string, commit: string, run: CommandRunner = runCommand): Promise<string | null> {
+  if (!/^[a-f0-9]{40}$/.test(commit)) return null;
+  try {
+    const subject = await run('git', ['-C', root, 'show', '--no-show-signature', '--no-notes', '-s', '--format=%s', commit, '--'], 5000);
+    return subject.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 160) || null;
+  } catch { return null; }
+}
 
 export async function resolveProductionBranch(root: string, configured: string | null, run: CommandRunner = runCommand): Promise<string | null> {
   if (configured) return configured;
@@ -35,4 +43,17 @@ export async function checkUpdate(root: string, branch: string | null, run: Comm
     throw new ControlError('Não foi possível identificar uma versão remota válida.');
   }
   return { current, latest, branch, available: current !== latest };
+}
+
+export async function previewUpdate(root: string, branch: string | null, run: CommandRunner = runCommand): Promise<UpdateStatus> {
+  const update = await checkUpdate(root, branch, run);
+  let latestSubject = await readCommitSubject(root, update.latest, run);
+  if (update.available && !latestSubject) {
+    try {
+      await run('git', ['-C', root, 'fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head',
+        '--refmap=', 'origin', `refs/heads/${update.branch}`], 30000);
+      latestSubject = await readCommitSubject(root, update.latest, run);
+    } catch { /* The verified hash remains available if the title cannot be read. */ }
+  }
+  return { ...update, latestSubject };
 }

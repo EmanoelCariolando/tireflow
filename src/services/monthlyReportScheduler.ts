@@ -10,6 +10,7 @@ import {
   sendRequiredBossMediaNotification,
   sendRequiredBossTextNotification,
 } from './notificationService.js';
+import { sendEmployeeCommissionsForPeriod } from './monthlyEmployeeCommissionService.js';
 import {
   buildCommissionReport,
   buildMonthlyReportDelivery,
@@ -20,6 +21,9 @@ import {
 const { MessageMedia: WhatsAppMessageMedia } = whatsappWeb;
 
 const CHECK_INTERVAL_MS = 30_000;
+const commissionClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
 
 interface MonthlyReportState {
   periodKey: string;
@@ -31,6 +35,7 @@ let scheduler: NodeJS.Timeout | null = null;
 let sendInProgress = false;
 let completedMonthlyPeriodKey: string | null = null;
 let completedCommissionPeriodKey: string | null = null;
+let completedEmployeeCommissionPeriodKey: string | null = null;
 
 export function startMonthlyReportScheduler(): void {
   if (scheduler) {
@@ -85,24 +90,12 @@ export function isMonthlyReportDue(now: Date, configuredTime: string): boolean {
 }
 
 export function isCommissionReportDue(now: Date, configuredTime: string): boolean {
-  const reportTime = parseReportTime(configuredTime);
-  if (!reportTime) {
-    return false;
-  }
-
-  const firstAvailableTime = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    20,
-    reportTime.hour,
-    reportTime.minute,
-    0,
-    0
-  );
-  return now.getTime() >= firstAvailableTime.getTime();
+  if (!parseReportTime(configuredTime)) return false;
+  const [day, time] = commissionClock.format(now).split(' ');
+  return `${day.slice(-2)} ${time}` >= `20 ${configuredTime.trim()}`;
 }
 
-async function sendReportsIfDue(now = new Date()): Promise<void> {
+export async function sendReportsIfDue(now = new Date()): Promise<void> {
   if (sendInProgress) {
     return;
   }
@@ -119,10 +112,20 @@ async function sendReportsIfDue(now = new Date()): Promise<void> {
       await sendMonthlyReport(now);
     }
     if (commissionDue) {
-      await sendCommissionReport(now);
+      await Promise.all([sendCommissionReport(now), sendEmployeeCommissionReport(now)]);
     }
   } finally {
     sendInProgress = false;
+  }
+}
+
+async function sendEmployeeCommissionReport(now: Date): Promise<void> {
+  const period = getCommissionPeriod(now).key;
+  if (completedEmployeeCommissionPeriodKey === period) return;
+  try {
+    if (await sendEmployeeCommissionsForPeriod(period)) completedEmployeeCommissionPeriodKey = period;
+  } catch {
+    console.error('[COMMISSION_REPORT] Could not prepare the private employee commission reports.');
   }
 }
 

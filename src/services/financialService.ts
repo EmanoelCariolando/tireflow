@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { MovementType, Prisma } from '@prisma/client';
 import { prisma } from '../database/prisma.js';
 import { withInventoryMutationLock } from './inventoryMutationLock.js';
-import { getCommissionPercentForCategory } from '../utils/commissionRates.js';
+import { DISCOUNTED_COMMISSION_PERCENT, getCommissionPercentForCategory, STANDARD_COMMISSION_PERCENT } from '../utils/commissionRates.js';
+import { formatCommissionSummary, formatIndividualCommission } from '../utils/commissionReportFormatting.js';
+import { allocateCommissionCents } from '../utils/commissionAllocation.js';
 import { allocateAmountByWeights } from '../utils/saleAllocation.js';
 import { parseStoredPaymentBreakdown } from '../utils/salePayment.js';
 import { getFinancialMonth, getFinancialPeriod } from '../utils/financialPeriod.js';
@@ -255,7 +257,7 @@ export interface ClosingSnapshot {
   grossRevenue: number;
   refunds: number;
   netRevenue: number;
-  lines: Array<{ movementId: string; sellerId: string; amount: number; commission: number }>;
+  lines: Array<{ movementId: string; sellerId: string; amount: number; commission: number; rate?: number }>;
   sellers: Array<{ sellerId: string; name: string; earned: number; adjustments: number; net: number }>;
   adjustments: Array<{ id: string; amount: number }>;
 }
@@ -266,29 +268,22 @@ async function closingSnapshot(tx: Tx, periodKey: string): Promise<ClosingSnapsh
   const sales = await tx.movement.findMany({ where: { type: MovementType.SALE,
     createdAt: { gte: period.start, lt: period.end } }, include: { user: true, product: true }, orderBy: { code: 'asc' } });
   const lines: ClosingSnapshot['lines'] = [];
-  const groups = new Map<string, typeof sales>();
+  const groups = new Map<string, Array<{ sale: (typeof sales)[number]; rate: number }>>();
   for (const sale of sales) {
     if (sale.totalValue === null) throw new FinancialOperationError('Venda sem valor financeiro registrado.');
     const rate = sale.isCityHallSale ? 0 : getCommissionPercentForCategory(sale.product.category,
       sale.commissionPercent === null ? undefined : Number(sale.commissionPercent));
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new FinancialOperationError('Taxa de comissão histórica inválida.');
-    const key = sale.userId;
-    groups.set(key, [...(groups.get(key) ?? []), sale]);
+    const group = groups.get(sale.userId) ?? [];
+    group.push({ sale, rate });
+    groups.set(sale.userId, group);
   }
   const sellers = new Map<string, ClosingSnapshot['sellers'][number]>();
   for (const grouped of groups.values()) {
-    const amounts = grouped.map(sale => cents(sale.totalValue!));
-    const exact = grouped.map((sale, index) => new Prisma.Decimal(amounts[index]).mul(sale.isCityHallSale ? 0 :
-      getCommissionPercentForCategory(sale.product.category, sale.commissionPercent === null ? undefined : Number(sale.commissionPercent))).div(100));
-    const commission = exact.reduce((sum, value) => sum.add(value), new Prisma.Decimal(0))
-      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber();
-    const allocations = exact.map(value => value.floor().toNumber());
-    const remainderOrder = exact.map((value, index) => ({ index, remainder: value.sub(allocations[index]) }))
-      .sort((a, b) => b.remainder.comparedTo(a.remainder) || a.index - b.index);
-    const remainder = commission - allocations.reduce((sum, value) => sum + value, 0);
-    for (const item of remainderOrder.slice(0, remainder)) allocations[item.index]++;
-    for (const [index, sale] of grouped.entries()) {
-      lines.push({ movementId: sale.id, sellerId: sale.userId, amount: amounts[index], commission: allocations[index] });
+    const amounts = grouped.map(({ sale }) => cents(sale.totalValue!));
+    const allocations = allocateCommissionCents(grouped.map(({ rate }, index) => ({ amount: amounts[index], rate })));
+    for (const [index, { sale, rate }] of grouped.entries()) {
+      lines.push({ movementId: sale.id, sellerId: sale.userId, amount: amounts[index], commission: allocations[index], rate });
       const seller = sellers.get(sale.userId) ?? { sellerId: sale.userId, name: sale.user.name, earned: 0, adjustments: 0, net: 0 };
       seller.earned += allocations[index]; sellers.set(sale.userId, seller);
     }
@@ -339,9 +334,36 @@ export function formatFinancialClosing(snapshot: ClosingSnapshot): string {
     `Estornos lançados no mês: ${formatCurrency(snapshot.refunds / 100)}`, `Faturamento líquido: ${formatCurrency(snapshot.netRevenue / 100)}`].join('\n');
 }
 
+function summarizeClosingCommissions(snapshot: ClosingSnapshot) {
+  const ratesBySeller = new Map<string, { onePercent: number; twoPercent: number }>();
+  for (const line of snapshot.lines) {
+    const rates = ratesBySeller.get(line.sellerId) ?? { onePercent: 0, twoPercent: 0 };
+    if (line.rate === DISCOUNTED_COMMISSION_PERCENT) rates.onePercent += line.commission;
+    if (line.rate === STANDARD_COMMISSION_PERCENT) rates.twoPercent += line.commission;
+    ratesBySeller.set(line.sellerId, rates);
+  }
+  const showRates = snapshot.lines.every(line => line.rate !== undefined);
+  const sellers = snapshot.sellers.map(seller => {
+    const { onePercent = 0, twoPercent = 0 } = ratesBySeller.get(seller.sellerId) ?? {};
+    return { sellerId: seller.sellerId, name: seller.name, onePercent, twoPercent, otherRates: seller.earned - onePercent - twoPercent,
+      adjustments: seller.adjustments, total: seller.net };
+  });
+  return { sellers, showRates };
+}
+
 export function formatClosingCommissions(snapshot: ClosingSnapshot): string {
-  return [`💵 *COMISSÕES — FECHAMENTO ${snapshot.period}*`, ...snapshot.sellers.map((seller, index) =>
-    `${index + 1}. ${seller.name}\nComissão: ${formatCurrency(seller.earned / 100)} | Ajustes de estorno: ${formatCurrency(seller.adjustments / 100)}\nSaldo: ${formatCurrency(seller.net / 100)}`)].join('\n\n');
+  const { sellers, showRates } = summarizeClosingCommissions(snapshot);
+  return formatCommissionSummary(`💵 *COMISSÕES — FECHAMENTO ${snapshot.period}*`, sellers, showRates);
+}
+
+export function formatClosingEmployeeCommissions(snapshot: ClosingSnapshot, branchName: string) {
+  const { sellers, showRates } = summarizeClosingCommissions(snapshot);
+  const [year, month] = snapshot.period.split('-');
+  const heading = `💵 *SUA COMISSÃO — ${month}/${year}*\n🏢 ${branchName}`;
+  return sellers.filter(seller => seller.total !== 0 || seller.adjustments !== 0).map(seller => ({
+    sellerId: seller.sellerId,
+    text: formatIndividualCommission(heading, seller, showRates),
+  }));
 }
 
 export async function previewFinancialClosing(actorPhone: string, period: string) {

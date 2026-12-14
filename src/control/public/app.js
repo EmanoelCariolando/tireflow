@@ -71,7 +71,7 @@ async function api(route, options) {
   return data;
 }
 function badge(id, text, kind) { const target = byId(id); target.textContent = text; target.className = `badge ${kind}`; }
-function notice(message, error = false) { const target = byId('notice'); target.hidden = false; target.textContent = message; target.className = error ? 'notice error' : 'notice'; }
+function notice(message, kind = '') { const target = byId('notice'); target.hidden = false; target.textContent = message; target.className = kind ? `notice ${kind}` : 'notice'; }
 function updateButtons() {
   const state = snapshot?.service;
   for (const button of document.querySelectorAll('[data-action]')) {
@@ -108,20 +108,27 @@ function showStatus(data) {
   const seconds = data.uptimeSeconds;
   byId('uptime').textContent = seconds === null ? unavailable : `${Math.floor(seconds / 86400)}d ${Math.floor(seconds % 86400 / 3600)}h ${Math.floor(seconds % 3600 / 60)}min`;
   byId('service-name').textContent = data.serviceName || unavailable;
-  byId('version').textContent = data.version ? `v${data.version}` : unavailable;
   byId('installed-version').textContent = data.currentCommit?.slice(0, 10) || (data.version ? `v${data.version}` : unavailable);
   byId('available-version').parentElement.classList.toggle('has-update', data.update?.available === true);
   byId('update-checked-at').textContent = data.updateCheckedAt
     ? `Última consulta bem-sucedida: ${date(data.updateCheckedAt)}`
     : 'GitHub ainda não consultado nesta sessão.';
   byId('production-branch').textContent = data.productionBranch || 'Branch não configurada';
-  byId('last-update').textContent = date(data.lastUpdate);
+  const lastUpdate = data.lastUpdate;
+  byId('last-update').textContent = lastUpdate ? date(lastUpdate.installedAt) : 'Sem registro pelo painel';
+  const lastCommit = lastUpdate ? lastUpdate.commit : data.currentCommit;
+  const lastSubject = lastUpdate ? lastUpdate.subject : data.currentSubject;
+  byId('last-update-commit').textContent = lastCommit
+    ? `${lastCommit.slice(0, 10)}${lastSubject ? ` — ${lastSubject}` : ''}`
+    : 'Commit não disponível';
   byId('update-blocked').textContent = data.updateBlocked || (data.update?.available
     ? 'O painel cria um backup verificado e instala o commit após sua confirmação.'
     : 'Consulte o GitHub para habilitar a instalação de um novo commit.');
   if (data.update) {
     byId('available-version').textContent = data.update.latest.slice(0, 10);
-    byId('update-description').textContent = data.update.available ? 'O commit da branch de produção é diferente do instalado.' : 'A instalação corresponde à branch de produção.';
+    byId('update-description').textContent = data.update.available
+      ? data.update.latestSubject || 'Novo commit disponível na branch de produção.'
+      : 'A instalação corresponde à branch de produção.';
   } else {
     byId('available-version').textContent = 'Não verificada';
     byId('update-description').textContent = 'Verifique a branch de produção no GitHub.';
@@ -163,12 +170,12 @@ function renderLogs() {
   byId('log-count').textContent = `${filtered.length} eventos`;
   target.scrollTop = byId('follow').checked ? target.scrollHeight : scroll;
 }
-async function confirmAction(action, expectedCommit) {
+async function confirmAction(action, expectedCommit, subject) {
   const dialog = byId('confirm-dialog');
   const updating = action === 'apply-update';
   byId('dialog-title').textContent = updating ? 'Fazer backup e atualizar o TireFlow?' : action === 'stop' ? 'Parar o TireFlow?' : 'Reiniciar o TireFlow?';
   byId('dialog-description').textContent = updating
-    ? `Será instalado o commit ${expectedCommit.slice(0, 10)} após o backup. A atualização pode interromper o atendimento pelo WhatsApp.`
+    ? `Commit ${expectedCommit.slice(0, 10)}${subject ? ` — ${subject}` : ''}. A instalação começa após o backup e pode interromper o atendimento pelo WhatsApp.`
     : action === 'stop' ? 'O bot ficará indisponível até ser iniciado novamente. O painel continuará acessível.' : 'O atendimento pelo WhatsApp será interrompido durante o reinício. Aguarde a confirmação da conexão antes de retomar.';
   dialog.returnValue = '';
   return new Promise(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true }); dialog.showModal(); });
@@ -178,14 +185,14 @@ for (const button of document.querySelectorAll('[data-action]')) button.addEvent
   if (submitting) return;
   const expectedCommit = action === 'apply-update' ? snapshot?.update?.latest : undefined;
   if (action === 'apply-update' && !expectedCommit) return;
-  if (['stop', 'restart', 'apply-update'].includes(action) && !await confirmAction(action, expectedCommit)) return;
+  if (['stop', 'restart', 'apply-update'].includes(action) && !await confirmAction(action, expectedCommit, snapshot?.update?.latestSubject)) return;
   submitting = true; updateButtons();
   notice('Operação em andamento. Aguarde o resultado.');
   try {
     if (!token) token = (await api('session')).token;
     const result = await api(action, { method: 'POST', headers: { 'content-type': 'application/json', 'x-control-token': token }, body: JSON.stringify({ confirmed: true, expectedCommit }) });
-    notice(result.message);
-  } catch (error) { token = null; notice(error.message, true); }
+    notice(result.message, action === 'apply-update' ? (result.startFailed ? 'warning' : 'success') : '');
+  } catch (error) { token = null; notice(error.message, 'error'); }
   finally { submitting = false; await refresh(); updateButtons(); }
 });
 for (const button of document.querySelectorAll('[data-level]')) button.addEventListener('click', () => {

@@ -17,6 +17,7 @@ test('financial commands complete a sale-to-paid-commission-to-refund cycle with
   execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { env: process.env, stdio: 'pipe' });
   const { prisma } = await import('../src/database/prisma.js');
   const { handleIncomingMessage } = await import('../src/whatsapp/messageHandler.js');
+  const { formatClosingCommissions } = await import('../src/services/financialService.js');
   const { saveLastQuery } = await import('../src/utils/lastQueryStore.js');
   const { getSaleSession } = await import('../src/utils/saleSessionStore.js');
   const { getFinancialSession } = await import('../src/utils/financialSessionStore.js');
@@ -113,6 +114,12 @@ test('financial commands complete a sale-to-paid-commission-to-refund cycle with
       const snapshot = JSON.parse(closing.snapshotJson) as ClosingSnapshot;
       assert.equal(snapshot.grossRevenue, 99840);
       assert.equal(snapshot.sellers.find(value => value.sellerId === employee.id)!.earned, 1817);
+      assert.deepEqual(snapshot.lines.map(line => line.rate), [2, 1, 2]);
+      assert.match(closing.commissionText, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$1,80\*\nComissão 2%: \*R\$16,37\*\n💰 Comissão total: \*R\$18,17\*/);
+      const legacySnapshot = { ...snapshot, lines: snapshot.lines.map(line => ({ ...line, rate: undefined })) };
+      const legacyPreview = formatClosingCommissions(legacySnapshot);
+      assert.match(legacyPreview, /TOTAL DA EQUIPE\*\n💰 Comissão total: \*R\$18,17\*/);
+      assert.doesNotMatch(legacyPreview, /Comissão [12]%/);
       assert.match(await confirmFinancial('pagar comissao 08/2026 1'), /marcada como paga/);
       const marked = await prisma.financialClosingSeller.findFirstOrThrow({ where: { closingId: closing.id } });
       assert.equal(Number(marked.amount), 18.17);
@@ -155,6 +162,7 @@ test('financial commands complete a sale-to-paid-commission-to-refund cycle with
       assert.equal(snapshot.netRevenue, 22000);
       const earned = snapshot.sellers.find(value => value.sellerId === employee.id)!;
       assert.deepEqual([earned.earned, earned.adjustments, earned.net], [2000, -1380, 620]);
+      assert.match(september.commissionText, /Comissão 1%: \*R\$0,00\*\nComissão 2%: \*R\$20,00\*\nAjustes de estorno: \*-R\$13,80\*\n💰 Comissão total: \*R\$6,20\*/);
       await confirmFinancial('pagar comissao 09/2026 1');
       const paid = await prisma.financialClosingSeller.findFirstOrThrow({ where: { closingId: september.id } });
       assert.equal(Number(paid.amount), 6.2);

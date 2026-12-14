@@ -107,6 +107,7 @@ p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .update-main { display: flex; align-items: center; gap: 18px; min-width: 0; }
 .update-main > div { min-width: 0; }
 .update-main p { font-size: 12px; }
+#last-update-commit, #update-description, #dialog-description, #notice { overflow-wrap: anywhere; }
 .update-icon { width: 39px; height: 39px; color: #f5faff; stroke-width: 2.4; }
 .update-button { padding: 11px 14px; font-size: 12px; }
 .version-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; font-size: 11px; }
@@ -172,6 +173,8 @@ p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 footer { display: flex; justify-content: space-between; margin: 18px 0; color: #7e94ad; font-size: 10px; }
 .notice { margin-bottom: 16px; padding: 12px 16px; border: 1px solid #3b668c; border-radius: 7px; background: #1b334a; color: #d3e8ff; font-size: 13px; line-height: 1.5; }
 .notice.error { border-color: #854052; background: #3e2431; color: #ffb4c0; }
+.notice.success { border-color: #426b60; background: #193c34; color: #bcead1; }
+.notice.warning { border-color: #886234; background: #3a2d20; color: #ffe2a8; }
 dialog { width: calc(100% - 32px); max-width: 440px; padding: 27px; border: 1px solid #456078; border-radius: 12px; background: #192530; color: #edf4fc; }
 dialog::backdrop { background: #000a; }
 dialog h2 { margin: 18px 0 10px; font-size: 21px; }

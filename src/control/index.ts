@@ -8,7 +8,7 @@ import { createController } from './app.js';
 import { readHeartbeat } from './heartbeat.js';
 import { LogReader } from './logs.js';
 import { ControlError, startPanel } from './server.js';
-import { checkUpdate, resolveProductionBranch } from './updates.js';
+import { previewUpdate, readCommitSubject, resolveProductionBranch } from './updates.js';
 import { applyInstallationUpdate, hasIncompleteUpdate, INCOMPLETE_UPDATE_MESSAGE, readLastAppliedUpdate } from './applyUpdate.js';
 import { readPairingSnapshot } from './pairingBridge.js';
 import type { ServiceStatus } from './operations.js';
@@ -25,9 +25,14 @@ async function main(): Promise<void> {
   const readMetadata = async () => JSON.parse(await readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8')) as { version?: string };
   let metadata = await readMetadata();
   let currentCommit: string | null = null;
+  let currentSubject: string | null = null;
+  let lastUpdate = localMode ? null : await readLastAppliedUpdate(PROJECT_ROOT);
   try {
     const hash = (await runCommand('git', ['-C', PROJECT_ROOT, 'rev-parse', '--verify', 'HEAD'], 5000)).trim();
-    if (/^[a-f0-9]{40}$/.test(hash)) currentCommit = hash;
+    if (/^[a-f0-9]{40}$/.test(hash)) {
+      currentCommit = hash;
+      currentSubject = lastUpdate?.commit === hash ? lastUpdate.subject : await readCommitSubject(PROJECT_ROOT, hash);
+    }
   } catch { /* Git metadata is optional for status and service control. */ }
   const controller = createController({
     service,
@@ -37,13 +42,16 @@ async function main(): Promise<void> {
     },
     update: () => {
       if (localMode) throw new ControlError('Atualizações estão desativadas no modo local do painel.');
-      return checkUpdate(PROJECT_ROOT, productionBranch);
+      return previewUpdate(PROJECT_ROOT, productionBranch);
     },
     applyUpdate: localMode ? undefined : async approved => {
       const result = await applyInstallationUpdate(PROJECT_ROOT, approved, {
         service, createBackup: () => backupOperation(PROJECT_ROOT, 'create'),
       });
-      currentCommit = approved.latest;
+      const { commit, subject, installedAt } = result;
+      currentCommit = commit;
+      currentSubject = subject;
+      lastUpdate = { commit, subject, installedAt };
       metadata = await readMetadata().catch(() => metadata);
       return result;
     },
@@ -51,7 +59,7 @@ async function main(): Promise<void> {
     overview: async state => {
       const heartbeat = state.state === 'online' ? await readHeartbeat(PROJECT_ROOT, state.pid) : null;
       return { version: metadata.version ?? null, whatsappConnected: heartbeat?.whatsappConnected ?? null,
-        uptimeSeconds: state.uptimeSeconds, lastUpdate: localMode ? null : await readLastAppliedUpdate(PROJECT_ROOT) };
+        uptimeSeconds: state.uptimeSeconds, lastUpdate };
     },
   });
   let recentService: ServiceStatus | null = null;
@@ -74,7 +82,9 @@ async function main(): Promise<void> {
         : !productionBranch ? 'Configure productionBranch em control.config.json para consultar o GitHub.'
         : !snapshot.service.canControl ? 'A instalação exige serviço NSSM validado e permissões administrativas.'
         : null;
-      return { ...snapshot, currentCommit: snapshot.update?.current ?? currentCommit, controlMode: localMode ? 'local' : 'nssm',
+      const installedCommit = snapshot.update?.current ?? currentCommit;
+      return { ...snapshot, currentCommit: installedCommit, currentSubject: installedCommit === currentCommit ? currentSubject : null,
+        controlMode: localMode ? 'local' : 'nssm',
         productionBranch, serviceName: localMode ? 'Bot local (npm run dev)' : config.serviceName, updateBlocked };
     },
     logs: () => logs.read(),

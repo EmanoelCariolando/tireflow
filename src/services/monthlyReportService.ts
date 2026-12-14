@@ -6,6 +6,7 @@ import { pendingSaleReportRepository, type ReportPendingSale } from '../reposito
 import { productRepository } from '../repositories/productRepository.js';
 import { findClosedFinancialPeriod, findFinancialRefunds } from '../repositories/financialLedgerRepository.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
+import { formatCommissionSummary } from '../utils/commissionReportFormatting.js';
 import { getFinancialMonth, getFinancialPeriod } from '../utils/financialPeriod.js';
 import { parseStoredPaymentBreakdown } from '../utils/salePayment.js';
 import {
@@ -17,6 +18,8 @@ import {
   buildMonthlyInventoryPdf,
   getMonthlyInventoryPdfFileName,
 } from './monthlyInventoryPdfService.js';
+import type { ClosingSnapshot } from './financialService.js';
+import { buildMonthlyPdfData } from './pdf/monthlyPdfData.js';
 
 export type MonthlyMovementWithRelations = Movement & {
   product: Product;
@@ -72,7 +75,6 @@ export interface MonthlyPeriod {
 }
 
 export interface MonthlyReportFormatInput {
-  dailyHistory?: Array<{ date: Date; entries: string[] }>;
   period: MonthlyPeriod;
   commissionPercent: number;
   paymentTotals: PaymentTotals;
@@ -142,11 +144,12 @@ export async function buildMonthlyReportDelivery(
     previousPeriod,
     referenceDate,
     commissionPercent,
-    getMonthlyInventoryPdfFileName(period.key)
+    getMonthlyInventoryPdfFileName(period.key),
+    true
   );
 
   return {
-    financialMessage: (await findClosedFinancialPeriod(period.start, period.end))?.financialText ?? formatMonthlyReport(builtReport.report)[0]!,
+    financialMessage: builtReport.closedFinancialText ?? formatMonthlyReport(builtReport.report)[0]!,
     pdfBuffer: builtReport.pdfBuffer,
     pdfFileName: builtReport.pdfFileName,
   };
@@ -184,12 +187,15 @@ async function buildInventoryReportForPeriod(
   previousPeriod: MonthlyPeriod,
   generatedAt: Date,
   commissionPercent: number,
-  pdfFileName: string
-): Promise<{ report: MonthlyReportFormatInput; pdfBuffer: Buffer; pdfFileName: string }> {
-  const [movements, previousMovements, pendingSales] = await Promise.all([
+  pdfFileName: string,
+  showCommissions = false
+): Promise<{ report: MonthlyReportFormatInput; pdfBuffer: Buffer; pdfFileName: string; closedFinancialText?: string }> {
+  const [movements, previousMovements, pendingSales, openPending, closing] = await Promise.all([
     movementRepository.findByDateRange(period.start, period.end),
     movementRepository.findByDateRange(previousPeriod.start, previousPeriod.end),
     pendingSaleReportRepository.findByDateRange(period.start, period.end),
+    pendingSaleReportRepository.countOpenAt(period.end),
+    showCommissions ? findClosedFinancialPeriod(period.start, period.end) : null,
   ]);
   const report = summarizeMonthlyReport(
     period,
@@ -199,18 +205,21 @@ async function buildInventoryReportForPeriod(
     env.inventoryLocationsEnabled,
     pendingSales
   );
-  report.dailyHistory = buildDailyMovementHistory(period, movements, pendingSales);
-  await applyFinancialRefunds(report, previousPeriod);
+  const refunds = await applyFinancialRefunds(report, previousPeriod);
+  const details = buildMonthlyPdfData({ period, movements, pendingSales, refunds, openPending, commissionPercent, showCommissions,
+    closing: closing ? JSON.parse(closing.snapshotJson) as ClosingSnapshot : undefined });
 
   return {
     pdfBuffer: await buildMonthlyInventoryPdf({
       report,
+      details,
       products: [],
       branchName: env.branchName,
       generatedAt,
     }),
     pdfFileName,
     report,
+    closedFinancialText: closing?.financialText,
   };
 }
 
@@ -252,12 +261,10 @@ export async function buildCommissionReportForPeriod(
   const closing = await findClosedFinancialPeriod(period.start, period.end);
   if (closing) return closing.commissionText;
   const movements = await movementRepository.findByDateRange(period.start, period.end);
-  return '⚠️ *PRÉVIA — MÊS SEM FECHAMENTO EXPLÍCITO*\nAjustes de estorno serão apurados no fechamento.\n\n' + formatCommissionReport(
-    summarizeCommissionReport(period, movements, commissionPercent)
-  );
+  return formatCommissionReport(summarizeCommissionReport(period, movements, commissionPercent), true);
 }
 
-async function applyFinancialRefunds(report: MonthlyReportFormatInput, previousPeriod: MonthlyPeriod): Promise<void> {
+async function applyFinancialRefunds(report: MonthlyReportFormatInput, previousPeriod: MonthlyPeriod) {
   const [current, previous] = await Promise.all([
     findFinancialRefunds(report.period.start, report.period.end),
     findFinancialRefunds(previousPeriod.start, previousPeriod.end),
@@ -265,6 +272,7 @@ async function applyFinancialRefunds(report: MonthlyReportFormatInput, previousP
   report.totalRevenue -= current.total;
   report.previousMonthRevenue -= previous.total;
   for (const method of PAYMENT_METHODS) report.paymentTotals[method] -= current.paymentTotals[method];
+  return current.refunds;
 }
 
 export function getPreviousMonthPeriod(referenceDate: Date): MonthlyPeriod {
@@ -321,82 +329,6 @@ export function summarizeMonthlyReport(
   };
 }
 
-export function buildDailyMovementHistory(
-  period: MonthlyPeriod,
-  movements: MonthlyMovementWithRelations[],
-  pendingSales: ReportPendingSale[] = []
-): NonNullable<MonthlyReportFormatInput['dailyHistory']> {
-  const days = new Map<string, { date: Date; entries: string[] }>();
-  for (const date = new Date(period.start); date < period.end; date.setDate(date.getDate() + 1)) {
-    days.set(formatDateKey(date), { date: new Date(date), entries: [] });
-  }
-  const events: Array<{ date: Date; text: string }> = [];
-  const completedSales = new Map(pendingSales.filter((pending) => pending.completedSaleGroupCode)
-    .map((pending) => [pending.completedSaleGroupCode!, pending]));
-  for (const pending of pendingSales) {
-    for (const item of pending.items) {
-      events.push({ date: pending.createdAt, text:
-        `${pending.createdBy.name} abriu a pendência para ${pending.assignedTo.name}: ${item.quantity} un. de ${item.reference} ${item.description}. Estoque disponível: ${item.previousStock} para ${item.reservedStock} un.${item.previousStock > 0 && item.reservedStock === 0 ? ' ESTOQUE ZERADO pela reserva.' : ''}`,
-      });
-    }
-  }
-  for (const movement of movements) {
-    const pending = movement.saleGroupCode ? completedSales.get(movement.saleGroupCode) : undefined;
-    const product = `${movement.product.reference} ${movement.product.description}`;
-    const quantity = movement.quantity === null ? 'quantidade não registrada' : `${movement.quantity} un.`;
-    let action: string;
-    switch (movement.type) {
-      case MovementType.SALE:
-        action = `vendeu ${quantity} de ${product}`;
-        if (pending) action += ` e fechou a pendência, aberta em ${formatDate(pending.createdAt)} para ${pending.assignedTo.name} (estoque já reservado na abertura)`;
-        if (movement.totalValue !== null) action += `. Total: ${formatCurrency(toNumber(movement.totalValue))}`;
-        if (movement.paymentMethod) action += `. Pagamento: ${movement.paymentMethod}`;
-        break;
-      case MovementType.ENTRY:
-        action = `deu entrada em ${quantity} de ${product}`;
-        if (movement.supplier) action += `. Fornecedor: ${movement.supplier}`;
-        if (movement.invoiceNumber) action += `. Nota: ${movement.invoiceNumber}`;
-        break;
-      case MovementType.ADJUSTMENT:
-        action = `ajustou o estoque de ${product}: ${movement.previousStock ?? '?'} para ${movement.newStock ?? '?'} un.`;
-        if (movement.observation?.startsWith('Retorno da pendência ')) {
-          action = `devolveu ${quantity} de ${product} ao estoque e fechou a pendência sem venda`;
-        } else if (movement.observation) {
-          action += ` ${movement.observation}`;
-        }
-        if (movement.reason) action += `. Motivo: ${movement.reason}`;
-        break;
-      case MovementType.PRICE_CHANGE:
-        action = `alterou os preços de ${product}`;
-        try {
-          const prices = JSON.parse(movement.observation ?? 'null');
-          if (prices && ['oldCashPrice', 'newCashPrice', 'oldCreditPrice', 'newCreditPrice']
-            .every((key) => typeof prices[key] === 'number' && Number.isFinite(prices[key]))) {
-            action += `: à vista ${formatCurrency(prices.oldCashPrice)} para ${formatCurrency(prices.newCashPrice)}; a prazo ${formatCurrency(prices.oldCreditPrice)} para ${formatCurrency(prices.newCreditPrice)}`;
-          } else {
-            action += ' (detalhes anteriores não disponíveis)';
-          }
-        } catch {
-          action += ' (detalhes anteriores não disponíveis)';
-        }
-        break;
-    }
-    if (!pending && movement.type !== MovementType.PRICE_CHANGE && movement.previousStock !== null && movement.newStock !== null) {
-      action += `. Estoque: ${movement.previousStock} para ${movement.newStock} un.`;
-      if (movement.previousStock > 0 && movement.newStock === 0) action += ' ESTOQUE ZERADO.';
-      if (movement.previousStock === 0 && movement.newStock > 0) action += ' ESTOQUE REPOSTO.';
-    }
-    events.push({ date: movement.createdAt, text: `${movement.user.name} ${action}` });
-  }
-  events.sort((left, right) => left.date.getTime() - right.date.getTime());
-  for (const event of events) {
-    if (event.date < period.start || event.date >= period.end) continue;
-    const time = `${String(event.date.getHours()).padStart(2, '0')}:${String(event.date.getMinutes()).padStart(2, '0')}`;
-    days.get(formatDateKey(event.date))?.entries.push(`${time} - ${event.text}`.replace(/\s+/g, ' ').trim());
-  }
-  return [...days.values()];
-}
-
 export function summarizeCommissionReport(
   period: MonthlyPeriod,
   movements: MonthlyMovementWithRelations[],
@@ -414,35 +346,20 @@ export function formatMonthlyReport(input: MonthlyReportFormatInput): string[] {
   return [formatFinancialSummary(input)];
 }
 
-export function formatCommissionReport(input: CommissionReportFormatInput): string {
-  const lines = [
-    '💵 *RELATÓRIO DE COMISSÕES*',
+export function formatCommissionReport(input: CommissionReportFormatInput, preview = false): string {
+  const heading = [
+    preview ? '💵 *PRÉVIA DE COMISSÕES*' : '💵 *RELATÓRIO DE COMISSÕES*',
     `Período: ${formatDate(input.period.start)} a ${formatDate(previousDay(input.period.end))}`,
-    '',
-    '👥 *FUNCIONÁRIOS*',
-    '',
-  ];
-
-  if (input.sellers.length === 0) {
-    lines.push('Nenhum funcionário registrou vendas no período.');
-    return lines.join('\n');
-  }
-
-  for (const [index, seller] of input.sellers.entries()) {
-    lines.push(
-      `${index + 1}. *${seller.name}*`,
-      `Vendas: *${seller.saleCount}* | Itens: *${seller.quantity}* | Total: *${formatCurrency(seller.totalValue)}*`,
-      `✅ Comissão ${STANDARD_COMMISSION_PERCENT}%: *${formatCurrency(seller.standardCommission)}* (base ${formatCurrency(seller.standardCommissionBase)}) | 🏷️ Comissão ${DISCOUNTED_COMMISSION_PERCENT}%: *${formatCurrency(seller.discountedCommission)}* (base ${formatCurrency(seller.discountedCommissionBase)})`,
-      `🏛️ Prefeitura 0%: *${formatCurrency(seller.cityHallSalesValue)}*`,
-      ''
-    );
-  }
-  lines.push(
-    `Comissão total: *${formatCurrency(input.sellers.reduce((sum, seller) => sum + seller.commission, 0))}*`,
-    '',
-    '_TireFlow • Fechamento automático de comissões_'
-  );
-  return lines.join('\n');
+  ].join('\n');
+  const report = formatCommissionSummary(heading, input.sellers.map(seller => ({
+    name: seller.name,
+    onePercent: Math.round(seller.discountedCommission * 100),
+    twoPercent: Math.round(seller.standardCommission * 100),
+    otherRates: 0,
+    adjustments: 0,
+    total: Math.round(seller.commission * 100),
+  })));
+  return preview ? `${report}\n\n_Estornos entram no fechamento._` : report;
 }
 
 function formatFinancialSummary(input: MonthlyReportFormatInput): string {
