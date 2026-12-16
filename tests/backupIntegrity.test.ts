@@ -59,11 +59,22 @@ test('backup integrity and retention use only isolated files and databases', asy
         env: process.env, stdio: ['pipe', 'pipe', 'pipe'],
       });
       try {
+        // Report the holder's own output: a crash or slow start must not surface as a bare AbortError.
         let output = '';
-        while (!output.includes('BACKUP_LOCK_HELD')) {
-          const [chunk] = await once(holder.stdout, 'data', { signal: AbortSignal.timeout(15000) });
-          output += String(chunk);
-        }
+        let errors = '';
+        holder.stderr.on('data', chunk => { errors += String(chunk); });
+        const started = Date.now();
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`Holder sem BACKUP_LOCK_HELD após 15 s.\nstdout: ${output}\nstderr: ${errors}`)), 15000);
+          holder.stdout.on('data', chunk => {
+            output += String(chunk);
+            if (output.includes('BACKUP_LOCK_HELD')) { clearTimeout(timer); resolve(); }
+          });
+          holder.once('exit', code => {
+            clearTimeout(timer);
+            reject(new Error(`Holder saiu (código ${code}) após ${Date.now() - started} ms sem obter o bloqueio.\nstdout: ${output}\nstderr: ${errors}`));
+          });
+        });
         const result = worker('create', f.directory, 19);
         assert.equal(result.status, 1, result.stderr);
         assert.match(result.stderr, /bloqueio|uso/);
