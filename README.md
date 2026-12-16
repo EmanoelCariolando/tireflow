@@ -169,6 +169,14 @@ docs/               # documentação de produção
 
 Para implantação, serviço Windows e backups automáticos, consulte a pasta [`docs`](docs).
 
+Para continuar o desenvolvimento entre Codex e Claude Code, comece pela
+[memória compartilhada](docs/CONTEXTO_COMPARTILHADO.md) e pelo
+[estado atual](docs/ESTADO_ATUAL.md). Os mapas de
+[arquitetura e regras](docs/ARQUITETURA.md) e
+[ambiente e ferramentas](docs/AMBIENTE.md) apontam para as fontes específicas.
+O [handoff inicial](docs/handoffs/2026-12-14-codex-claude.md) inclui o comando de abertura
+na pasta original e o prompt para o Claude.
+
 ## Autor
 
 Desenvolvido por **Emanoel Messias**.

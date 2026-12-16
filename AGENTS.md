@@ -1,3 +1,9 @@
+## Contexto compartilhado do TireFlow
+
+- Antes de alterar o projeto, leia `docs/CONTEXTO_COMPARTILHADO.md` e `docs/ESTADO_ATUAL.md`.
+- Use `docs/ARQUITETURA.md` e `docs/AMBIENTE.md` como mapas para código, regras e operação. O Claude usa a mesma fonte por `CLAUDE.md`.
+- Preserve mudanças locais, coordene a posse dos arquivos e atualize o checkpoint conforme o protocolo compartilhado. As restrições de Hermes abaixo permanecem válidas.
+
 ## Hermes como agente auxiliar
 
 - Codex é o agente principal: decide, edita os arquivos, executa os testes e verifica os resultados. Hermes auxilia com análises pequenas, revisão de lógica, explicações e sugestões de testes; suas sugestões devem ser conferidas pelo Codex.
