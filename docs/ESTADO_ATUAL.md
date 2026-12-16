@@ -73,7 +73,8 @@ Audit (autorizado pelo dono, só sem quebra): 24 -> 20 (0 críticas). Lock: cros
   `npm audit fix` simples também subia whatsapp-web.js p/ 1.34.8: revertido, pois os
   3 patches são da 1.34.7. Backup: tmp/deps-backup-20261216/. zip-stream e os
   demais exigem downgrade (--force: whatsapp-web.js 1.17.1, prisma 6.12.0): não usar.
-  Sem commit; install-scripts ainda não aprovados.
+  Integrado na master local em 2c6dc40 (16/12, pedido do dono); push NÃO feito (bloqueado
+  pela permissão; dono deve rodar `git push origin master`). install-scripts não aprovados.
 Próximo passo: dono roda o check no Congo e envia a mensagem do holder.
 ```
 
