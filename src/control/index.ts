@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROJECT_ROOT } from '../config/appPaths.js';
-import { loadControlConfig } from './config.js';
+import { loadControlConfig, readUnitName } from './config.js';
 import { ServiceController, backupOperation, runCommand } from './operations.js';
 import { createController } from './app.js';
 import { readHeartbeat } from './heartbeat.js';
@@ -16,6 +16,7 @@ import { LocalProcessController } from './localProcess.js';
 
 async function main(): Promise<void> {
   const config = await loadControlConfig(PROJECT_ROOT);
+  const unitName = await readUnitName(PROJECT_ROOT);
   const localMode = process.argv.includes('--local');
   const local = localMode ? new LocalProcessController(PROJECT_ROOT) : null;
   const service = local ?? new ServiceController(PROJECT_ROOT, config);
@@ -85,7 +86,7 @@ async function main(): Promise<void> {
       const installedCommit = snapshot.update?.current ?? currentCommit;
       return { ...snapshot, currentCommit: installedCommit, currentSubject: installedCommit === currentCommit ? currentSubject : null,
         controlMode: localMode ? 'local' : 'nssm',
-        productionBranch, serviceName: localMode ? 'Bot local (npm run dev)' : config.serviceName, updateBlocked };
+        productionBranch, unitName, serviceName: localMode ? 'Bot local (npm run dev)' : config.serviceName, updateBlocked };
     },
     logs: () => logs.read(),
     pairing: () => readPairingSnapshot(PROJECT_ROOT, recentService?.state === 'online' && Date.now() - serviceCheckedAt < 7500 ? recentService.pid : null),

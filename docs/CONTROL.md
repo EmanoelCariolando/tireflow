@@ -229,7 +229,11 @@ autenticação e agendamento, preservam o texto original quando seguro. Payloads
 conteúdo de mensagens, credenciais, QR, endereços e identificadores são ocultados.
 Texto livre não reconhecido e stdout/stderr bruto continuam protegidos.
 
-A tela identifica os arquivos de origem e mostra a data/hora original em UTC.
+A tela identifica os arquivos de origem e mostra a data/hora no fuso do computador
+(os arquivos continuam gravados em UTC). O topo mostra a unidade (`BRANCH_NAME` do
+`.env`, único valor lido desse arquivo pelo painel) e uma faixa com a situação do bot
+em linguagem simples: parado, iniciando, sem WhatsApp, atualização interrompida ou
+painel sem resposta; com o bot parado e o serviço controlável, oferece **Iniciar o bot**.
 O leitor reúne os últimos três arquivos em ordem cronológica, acompanha a criação
 do arquivo do novo dia, lê no máximo 32 KiB por arquivo por consulta e mantém até
 300 eventos. Se o arquivo crescer muito entre consultas, prioriza a cauda recente.

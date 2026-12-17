@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, appendFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseControlConfig } from '../src/control/config.js';
+import { parseControlConfig, readUnitName } from '../src/control/config.js';
 import { LogReader } from '../src/control/logs.js';
 import { readHeartbeat, writeHeartbeat } from '../src/control/heartbeat.js';
 import { createPanelHandler, OperationGate } from '../src/control/server.js';
@@ -14,6 +14,16 @@ test('configuration rejects shell characters, external addresses and invalid bra
   assert.throws(() => parseControlConfig({ productionBranch: '--upload-pack=bad' }));
   assert.throws(() => parseControlConfig({ port: 0 }));
   assert.equal(parseControlConfig({ serviceName: 'TireFlow-Monteiro' }).serviceName, 'TireFlow-Monteiro');
+});
+
+test('the panel reads only a valid BRANCH_NAME from .env', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tireflow-unit-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal(await readUnitName(root), null);
+  await writeFile(path.join(root, '.env'), 'SECRET_TOKEN="abc"\nBRANCH_NAME="ATC PNEUS CONGO"\n');
+  assert.equal(await readUnitName(root), 'ATC PNEUS CONGO');
+  await writeFile(path.join(root, '.env'), `BRANCH_NAME="${'X'.repeat(81)}"\n`);
+  assert.equal(await readUnitName(root), null);
 });
 
 test('logs tail incrementally, hide confidential details and handle truncation and rotation', async () => {

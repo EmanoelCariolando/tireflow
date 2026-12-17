@@ -2,6 +2,7 @@ const byId = id => document.getElementById(id);
 const unavailable = 'Não disponível';
 const date = value => value ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : unavailable;
 const time = value => new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' }).format(new Date(value));
+const logTime = value => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value)).replace(',', '');
 let token = null;
 let submitting = false;
 let snapshot = null;
@@ -71,6 +72,30 @@ async function api(route, options) {
   return data;
 }
 function badge(id, text, kind) { const target = byId(id); target.textContent = text; target.className = `badge ${kind}`; }
+function connection(online) {
+  for (const id of ['sync-dot', 'panel-dot']) byId(id).classList.toggle('offline', !online);
+  byId('panel-state').textContent = online ? 'Painel conectado' : 'Painel sem resposta';
+}
+function health(tone, title, detail, canStart = false) {
+  const target = byId('health');
+  target.dataset.tone = tone;
+  byId('health-title').textContent = title;
+  byId('health-detail').textContent = detail;
+  target.querySelector('.health-action').hidden = !canStart;
+}
+function showHealth(data) {
+  const state = data.service.state;
+  const whatsapp = data.whatsappConnected;
+  if (data.updatePending) return health('error', 'Atualização interrompida', data.updateBlocked || 'Confira o backup e recupere a instalação antes de iniciar o bot.');
+  if (state === 'error') return health('error', 'O bot precisa de atenção', data.service.message || 'Confira os logs abaixo para ver o erro.');
+  if (state === 'offline') return health('error', 'O bot está parado', 'Os clientes não recebem respostas no WhatsApp até o bot ser iniciado.', data.service.canControl);
+  if (state === 'starting') return health('warning', 'O bot está iniciando', 'Aguarde a conexão com o WhatsApp.');
+  if (state === 'stopping') return health('warning', 'O bot está parando', 'Aguarde o encerramento do processo.');
+  if (state !== 'online') return health('neutral', 'Estado do bot desconhecido', data.service.message || 'O painel não conseguiu consultar o serviço do Windows.');
+  if (whatsapp === false) return health('warning', 'WhatsApp desconectado', 'O bot está ligado, mas sem WhatsApp. Escaneie o QR em Conectar WhatsApp.');
+  if (whatsapp === true) return health('success', 'Tudo funcionando', 'Bot ligado e WhatsApp conectado.');
+  return health('neutral', 'Bot ligado', 'Aguardando o bot informar a conexão do WhatsApp.');
+}
 function notice(message, kind = '') { const target = byId('notice'); target.hidden = false; target.textContent = message; target.className = kind ? `notice ${kind}` : 'notice'; }
 function updateButtons() {
   const state = snapshot?.service;
@@ -93,12 +118,12 @@ function showStatus(data) {
   snapshot = data;
   const localMode = data.controlMode === 'local';
   byId('local-mode-notice').hidden = !localMode;
-  if (localMode) {
-    document.querySelector('h1').textContent = 'Painel do bot local';
-    document.querySelector('#system .section-heading p').textContent = 'Inicie, pare e reinicie o bot real neste PC.';
-    document.querySelector('[data-action="start"] small').textContent = 'Inicia o bot neste PC';
-    document.querySelector('[data-action="stop"] small').textContent = 'Encerra o bot local';
-  }
+  const unit = localMode ? 'Bot local' : data.unitName || 'Painel do servidor';
+  byId('unit-name').textContent = unit;
+  byId('unit-subtitle').textContent = localMode ? 'Bot real rodando neste PC' : 'Painel do servidor TireFlow';
+  document.title = `${unit} · TireFlow`;
+  if (localMode) document.querySelector('#system .section-heading p').textContent = 'Inicie, pare e reinicie o bot real neste PC.';
+  showHealth(data);
   const labels = { online: ['Online', 'success'], offline: ['Offline', 'neutral'], starting: ['Iniciando', 'warning'], stopping: ['Parando', 'warning'], error: ['Erro', 'error'], unavailable: [unavailable, 'neutral'] };
   badge('service-badge', ...(labels[data.service.state] || labels.unavailable));
   byId('service-description').textContent = data.service.message || ({ online: 'Processo do bot ativo no serviço Windows.', offline: 'Serviço parado. O painel continua disponível.', starting: 'Aguardando o processo do bot iniciar.', stopping: 'Aguardando o encerramento do processo.', error: 'O serviço requer atenção. Confira os logs.' }[data.service.state] || unavailable);
@@ -161,7 +186,7 @@ function renderLogs() {
   for (const entry of filtered) {
     const line = document.createElement('div'); line.className = 'log-line';
     if (entry.file) line.title = `Arquivo: logs/${entry.file}`;
-    for (const [className, text] of [['log-time', `[${entry.timestamp}]`], [`log-level ${entry.level}`, `[${entry.level}]`], ['log-message', entry.message]]) {
+    for (const [className, text] of [['log-time', logTime(entry.timestamp)], [`log-level ${entry.level}`, { INFO: 'Info', WARN: 'Aviso', ERROR: 'Erro' }[entry.level]], ['log-message', entry.message]]) {
       const part = document.createElement('span'); part.className = className; part.textContent = text; line.append(part);
     }
     target.append(line);
@@ -212,7 +237,7 @@ async function refresh() {
     const results = await Promise.all([api('status'), api('logs')]);
     showStatus(results[0]); logs = results[1]; renderLogs();
     byId('sync').textContent = `Atualizado às ${time(new Date())}`;
-    byId('sync-dot').style.background = '';
+    connection(true);
   } catch {
     clearPairing();
     snapshot = null; updateButtons();
@@ -221,7 +246,8 @@ async function refresh() {
     byId('whatsapp-description').textContent = 'Sem informação atual do processo.';
     byId('uptime').textContent = unavailable;
     byId('sync').textContent = 'Painel sem resposta';
-    byId('sync-dot').style.background = '#ff7d89';
+    connection(false);
+    health('error', 'Painel sem resposta', 'Confira se o TireFlow Control está aberto neste computador. A página tenta de novo a cada 5 segundos.');
   } finally { refreshing = false; }
 }
 void refresh();

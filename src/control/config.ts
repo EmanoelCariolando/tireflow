@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import dotenv from 'dotenv';
 
 export interface ControlConfig {
   port: number;
@@ -35,4 +36,12 @@ export async function loadControlConfig(root: string): Promise<ControlConfig> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return parseControlConfig({});
     throw error;
   }
+}
+
+// Only BRANCH_NAME leaves .env: the panel shows which unit it controls, never other settings.
+export async function readUnitName(root: string): Promise<string | null> {
+  try {
+    const name = dotenv.parse(await readFile(path.join(root, '.env'), 'utf8')).BRANCH_NAME?.trim();
+    return name && name.length <= 80 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
+  } catch { return null; }
 }
