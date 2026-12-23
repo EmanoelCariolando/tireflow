@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [string]$ProjectDirectory = 'C:\sistems\tireflowmtr'
+  [string]$ProjectDirectory = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,21 +98,10 @@ await removeDeadDatabaseLock(resolve('data', 'tireflow.db.backup'));
   $log = Join-Path $root 'logs\control-startup.log'
   $panelCommand = "& '{0}' '{1}' *>> '{2}'; exit `$LASTEXITCODE" -f `
     $node.Replace("'", "''"), $entry.Replace("'", "''"), $log.Replace("'", "''")
-  $browserCommand = @'
-$url = 'http://127.0.0.1:__PORT__'
-$deadline = [DateTime]::UtcNow.AddMinutes(2)
-do {
-  try { $status = Invoke-RestMethod "$url/api/status" -TimeoutSec 3 -ErrorAction Stop }
-  catch { $status = $null }
-  if ($status.serviceName -eq '__SERVICE__' -and $status.service.canControl) {
-    Start-Process $url
-    exit 0
-  }
-  Start-Sleep -Seconds 2
-} while ([DateTime]::UtcNow -lt $deadline)
-exit 1
-'@
-  $browserCommand = $browserCommand.Replace('__PORT__', [string]$port).Replace('__SERVICE__', $service)
+  $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $openArguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -ServiceName {1} -Port {2}' -f `
+    (Join-Path $root 'scripts\open-control.ps1'), $service, $port
+  $browserAction = New-ScheduledTaskAction -Execute $powerShell -WorkingDirectory $root -Argument $openArguments
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
   $panelPrincipal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Highest
   $browserPrincipal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
@@ -124,11 +113,22 @@ exit 1
 
   Register-ScheduledTask -TaskName $panelTask -Action (New-PanelTaskAction $panelCommand) `
     -Trigger $trigger -Principal $panelPrincipal -Settings $panelSettings -Force | Out-Null
-  Register-ScheduledTask -TaskName $browserTask -Action (New-PanelTaskAction $browserCommand) `
+  Register-ScheduledTask -TaskName $browserTask -Action $browserAction `
     -Trigger $trigger -Principal $browserPrincipal -Settings $browserSettings -Force | Out-Null
+
+  # One icon per installation, so two stores on the same computer do not overwrite each other.
+  $label = ('TireFlow ' + ($service -replace '^TireFlow[-_]?', '')).Trim()
+  $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$label.lnk"))
+  $shortcut.TargetPath = $powerShell
+  $shortcut.Arguments = $openArguments
+  $shortcut.WorkingDirectory = $root
+  $shortcut.IconLocation = Join-Path $root 'resources\tireflow.ico'
+  $shortcut.WindowStyle = 7
+  $shortcut.Save()
+
   Start-ScheduledTask -TaskName $panelTask
   Start-ScheduledTask -TaskName $browserTask
-  Write-Host "Painel configurado para abrir em http://127.0.0.1:$port ao entrar no Windows."
+  Write-Host "Painel configurado: abre ao entrar no Windows e pelo icone '$label' na area de trabalho."
 }
 finally {
   Pop-Location

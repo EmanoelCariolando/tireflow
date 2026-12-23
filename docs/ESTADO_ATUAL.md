@@ -46,6 +46,9 @@ Não executado: banco do Congo, serviço NSSM real, WhatsApp, push
 Pendente: total impresso do PDF 1209 x soma 1213 (provável fórmula que pula a 1ª linha, de 4 un.);
   dailyReportScheduler/todayReportFormatting dependem de outro teste migrar o banco comum
 Guia: docs/CONTROL.md, "Atualizar estoque pelo PDF"
+Depois: painel como programa (scripts/open-control.ps1 + install-control-startup.ps1 genérico para
+  qualquer loja); atalho e janela testados com painel falso; tarefas do Windows ainda não
+  testadas em loja (exigem Administrador e NSSM). Guia: "Abrir como programa, em qualquer loja"
 ```
 
 ```text

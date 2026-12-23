@@ -89,57 +89,27 @@ indisponíveis. O painel valida o executável NSSM, diretório, Node e entrada d
 antes de controlar o serviço. O Node usado no painel deve ser o mesmo do serviço.
 Não reinstale nem altere o serviço do bot para acomodar o painel.
 
-## Inicialização automática independente
+## Abrir como programa, em qualquer loja
 
-Configuração única, em PowerShell como Administrador. Revise os caminhos e nomes
-de filial antes de executar; estes comandos **instalam e iniciam o painel**, sem
-parar ou reiniciar o bot. Confirme a conta Windows e seus direitos com o
-administrador da instalação. Os comandos abaixo usam a conta padrão do NSSM
-(LocalSystem), que tem privilégios amplos; a instalação pode optar por uma conta
-administrativa dedicada com acesso somente à instalação e aos backups.
+Depois de instalar o serviço do bot e configurar `control.config.json`, rode uma vez na
+pasta da instalação, no PowerShell **como Administrador** e na conta Windows que usa o
+painel. Feche antes o terminal que estiver com `npm run control`:
 
 ```powershell
-$panelNssm = 'C:\Tools\nssm\win64\nssm.exe'
-$panelRoot = 'C:\TireFlow\Monteiro'
-$panelNode = 'C:\Program Files\nodejs\node.exe'
-$panelService = 'TireFlow-Control-Monteiro'
-
-New-Item -ItemType Directory -Path (Join-Path $panelRoot 'logs') -Force | Out-Null
-& $panelNssm install $panelService $panelNode
-& $panelNssm set $panelService AppDirectory $panelRoot
-& $panelNssm set $panelService AppParameters ('"{0}"' -f (Join-Path $panelRoot 'dist\control\index.js'))
-& $panelNssm set $panelService AppStdout (Join-Path $panelRoot 'logs\control-stdout.log')
-& $panelNssm set $panelService AppStderr (Join-Path $panelRoot 'logs\control-stderr.log')
-& $panelNssm set $panelService AppRotateFiles 1
-& $panelNssm set $panelService AppRotateOnline 1
-& $panelNssm set $panelService AppRotateBytes 1048576
-& $panelNssm set $panelService AppExit Default Restart
-& $panelNssm set $panelService AppRestartDelay 15000
-& $panelNssm set $panelService Start SERVICE_DELAYED_AUTO_START
-& $panelNssm set $panelService DisplayName 'TireFlow Control - Monteiro'
-& $panelNssm start $panelService
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-control-startup.ps1
 ```
 
-Não configure dependência do painel no serviço do bot. Com o serviço do bot
-parado, o painel mantém seu próprio Node e continua disponível no navegador.
-Não use `scripts/install-nssm-service.ps1` para instalar o painel: aquele script
-é exclusivo do bot e fixa `dist/index.js`.
+O instalador lê serviço, porta e pasta da própria instalação; nada é fixo por loja. Ele:
 
-## Atalho na área de trabalho
+- cria a tarefa `TireFlow Painel - <serviço>`, que liga o painel escondido no logon, com
+  a elevação necessária, e tenta de novo se ele cair;
+- cria a tarefa que abre a janela no logon e o ícone `TireFlow <loja>` na área de trabalho.
 
-Execute uma vez na conta do usuário que utilizará o navegador. Ajuste a porta
-caso tenha sido alterada na configuração:
-
-```powershell
-$panelDesktop = [Environment]::GetFolderPath('Desktop')
-$panelShell = New-Object -ComObject WScript.Shell
-$panelShortcut = $panelShell.CreateShortcut((Join-Path $panelDesktop 'TireFlow Control.url'))
-$panelShortcut.TargetPath = 'http://127.0.0.1:4280'
-$panelShortcut.Save()
-```
-
-Após a instalação automática, o atalho abre o painel sem terminal. Ele não inicia
-o bot nem concede elevação ao navegador.
+O ícone (`scripts/open-control.ps1`) liga o painel se estiver desligado e abre o Edge em
+modo aplicativo, sem abas nem endereço; sem Edge usa o Chrome e, por último, o navegador
+padrão. Rodar de novo só refaz tarefas e ícone. Para remover, apague o ícone e as duas
+tarefas no Agendador do Windows. Não instale também o painel como serviço NSSM: os dois
+disputariam a mesma porta.
 
 ## Interpretação dos estados
 

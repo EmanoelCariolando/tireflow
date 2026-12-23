@@ -73,6 +73,7 @@ async function main(): Promise<void> {
     ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
     ['/stock.js', 'stock.js', 'text/javascript; charset=utf-8'],
     ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+    ['/icon.svg', 'icon.svg', 'image/svg+xml'],
   ].map(async ([pathname, file, type]) => [pathname, { content: await readFile(path.join(publicDirectory, file), 'utf8'), type }] as const)));
   const server = startPanel({
     port,
