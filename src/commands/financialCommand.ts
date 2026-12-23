@@ -9,6 +9,7 @@ import {
 import { runPostCommitTask } from '../services/postCommitTask.js';
 import { getMessageChatId, getMessageUserId, getSerializedMessageId } from '../utils/messageContext.js';
 import { clearFinancialSession, getFinancialSession, saveFinancialSession, type FinancialAction } from '../utils/financialSessionStore.js';
+import { REPORT_DIVIDER } from '../utils/commissionReportFormatting.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { parseConfirmationAction } from '../utils/operationResponse.js';
 import { handleReversalFlow, REVERSAL_DATE_QUESTION } from './reversalConversation.js';
@@ -55,10 +56,10 @@ export async function handleFinancialCommand(message: Message, body: string): Pr
       const period = periodKey(match[1]);
       const closing = await previewFinancialClosing(userId, period);
       action = { kind: 'close', period, hash: closing.hash };
-      preview = `${formatFinancialClosing(closing.snapshot)}\n\n${formatClosingCommissions(closing.snapshot)}\n\nO fechamento será imutável.`;
+      preview = `${formatFinancialClosing(closing.snapshot)}\n\n${REPORT_DIVIDER}\n${formatClosingCommissions(closing.snapshot)}\n\nO fechamento será imutável.`;
     } else if ((match = body.match(/^fechamento\s+(\S+)$/i))) {
       const closing = await readFinancialClosing(userId, periodKey(match[1]));
-      await message.reply([closing.financialText, closing.commissionText,
+      await message.reply([closing.financialText, `${REPORT_DIVIDER}\n${closing.commissionText}`, `${REPORT_DIVIDER}\n📌 *PAGAMENTOS*\n` +
         closing.sellers.map((seller, index) => `${index + 1}. ${seller.seller.name}: ${seller.paidAt ? 'paga' : 'não marcada como paga'}`).join('\n')].join('\n\n'));
       return;
     } else if ((match = body.match(/^pagar\s+comiss[aã]o\s+(\S+)\s+(\d+)$/i))) {
@@ -143,7 +144,7 @@ export async function handleFinancialConversation(message: Message, body: string
         break;
       case 'close': {
         const closing = await closeFinancialMonth(userId, action.period, action.hash);
-        result = `✅ *FECHAMENTO REGISTRADO*\n\n${closing.financialText}\n\n${closing.commissionText}`;
+        result = `✅ *FECHAMENTO REGISTRADO*\n\n${closing.financialText}\n\n${REPORT_DIVIDER}\n${closing.commissionText}`;
         break;
       }
       case 'paid':

@@ -80,7 +80,7 @@ test('day 20 sends only each employee’s own finalized commission in private', 
     await Promise.all([sendReportsIfDue(due), sendReportsIfDue(due)]);
     assert.deepEqual(delivered.map(entry => entry.to), [amanda]);
     assert.match(delivered[0].text, /SUA COMISSÃO — 11\/2026/);
-    assert.match(delivered[0].text, /\*Amanda\*\nComissão 1%: \*R\$5,00\*\nComissão 2%: \*R\$40,00\*/);
+    assert.match(delivered[0].text, /\*Amanda\*\nComissão de 2%: R\$40,00\nComissão de 1%: R\$5,00\n/);
     assert.match(delivered[0].text, /Comissão total: \*R\$45,00\*/);
     assert.match(delivered[0].text, /\*Pagamento aguardando registro\.\*/);
     assert.doesNotMatch(delivered[0].text, /Bruno|Inactive|Group|TOTAL DA EQUIPE|R\$12,00/);
@@ -94,7 +94,7 @@ test('day 20 sends only each employee’s own finalized commission in private', 
     await sendReportsIfDue(retryAt);
     assert.equal(delivered.filter(({ to }) => to === amanda).length, 1);
     const brunoMessage = delivered.find(({ to }) => to === bruno)?.text ?? '';
-    assert.match(brunoMessage, /\*Bruno\*\nComissão 1%: \*R\$0,00\*\nComissão 2%: \*R\$12,00\*/);
+    assert.match(brunoMessage, /\*Bruno\*\nComissão de 2%: R\$12,00\n💰/);
     assert.match(brunoMessage, /\*Pagamento registrado em 20\/12\/2026\.\*/);
     assert.doesNotMatch(brunoMessage, /Amanda|TOTAL DA EQUIPE|R\$45,00/);
     assert.ok(delivered.find(({ to }) => to === boss)?.text.endsWith(closed.commissionText));

@@ -115,11 +115,11 @@ test('financial commands complete a sale-to-paid-commission-to-refund cycle with
       assert.equal(snapshot.grossRevenue, 99840);
       assert.equal(snapshot.sellers.find(value => value.sellerId === employee.id)!.earned, 1817);
       assert.deepEqual(snapshot.lines.map(line => line.rate), [2, 1, 2]);
-      assert.match(closing.commissionText, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$1,80\*\nComissão 2%: \*R\$16,37\*\n💰 Comissão total: \*R\$18,17\*/);
+      assert.match(closing.commissionText, /TOTAL DA EQUIPE\*\nComissão de 2%: R\$16,37\nComissão de 1%: R\$1,80\n💰 Comissão total: \*R\$18,17\*/);
       const legacySnapshot = { ...snapshot, lines: snapshot.lines.map(line => ({ ...line, rate: undefined })) };
       const legacyPreview = formatClosingCommissions(legacySnapshot);
       assert.match(legacyPreview, /TOTAL DA EQUIPE\*\n💰 Comissão total: \*R\$18,17\*/);
-      assert.doesNotMatch(legacyPreview, /Comissão [12]%/);
+      assert.doesNotMatch(legacyPreview, /Comissão de [12]%/);
       assert.match(await confirmFinancial('pagar comissao 08/2026 1'), /marcada como paga/);
       const marked = await prisma.financialClosingSeller.findFirstOrThrow({ where: { closingId: closing.id } });
       assert.equal(Number(marked.amount), 18.17);
@@ -162,7 +162,7 @@ test('financial commands complete a sale-to-paid-commission-to-refund cycle with
       assert.equal(snapshot.netRevenue, 22000);
       const earned = snapshot.sellers.find(value => value.sellerId === employee.id)!;
       assert.deepEqual([earned.earned, earned.adjustments, earned.net], [2000, -1380, 620]);
-      assert.match(september.commissionText, /Comissão 1%: \*R\$0,00\*\nComissão 2%: \*R\$20,00\*\nAjustes de estorno: \*-R\$13,80\*\n💰 Comissão total: \*R\$6,20\*/);
+      assert.match(september.commissionText, /Comissão de 2%: R\$20,00\nAjustes de estorno: -R\$13,80\n💰 Comissão total: \*R\$6,20\*/);
       await confirmFinancial('pagar comissao 09/2026 1');
       const paid = await prisma.financialClosingSeller.findFirstOrThrow({ where: { closingId: september.id } });
       assert.equal(Number(paid.amount), 6.2);

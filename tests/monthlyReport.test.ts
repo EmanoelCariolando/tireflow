@@ -456,7 +456,7 @@ test('excludes city hall invoices from commission without removing their revenue
   assert.equal(summary.sellers[0]?.commission, 8);
   const report = formatCommissionReport(summary);
   assert.match(report, /Período: 01\/07\/2026 a 31\/07\/2026/);
-  assert.match(report, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$0,00\*\nComissão 2%: \*R\$8,00\*/);
+  assert.match(report, /TOTAL DA EQUIPE\*\nComissão de 2%: R\$8,00\n💰/);
   assert.doesNotMatch(report, /Vendas:|Itens:|Prefeitura|\(base/);
   assert.match(report, /Comissão total: \*R\$8,00\*/);
 });
@@ -494,7 +494,7 @@ test('pays 2 percent on regular sales and 1 percent on discounted sales', () => 
   assert.equal(seller.commission, 25);
 
   const report = formatCommissionReport(summary);
-  assert.match(report, /João\*\nComissão 1%: \*R\$5,00\*\nComissão 2%: \*R\$20,00\*\n💰 Comissão total: \*R\$25,00\*/);
+  assert.match(report, /João\*\nComissão de 2%: R\$20,00\nComissão de 1%: R\$5,00\n💰 Comissão total: \*R\$25,00\*/);
   const withSecondSeller = summarizeCommissionReport(period, [...sales,
     movement('second-seller-sale', new Date(2026, 7, 12, 10, 0), {
       user: maria, totalValue: new Prisma.Decimal(100), commissionPercent: new Prisma.Decimal(1),
@@ -502,8 +502,9 @@ test('pays 2 percent on regular sales and 1 percent on discounted sales', () => 
   ], 2);
   const teamReport = formatCommissionReport(withSecondSeller, true);
   assert.match(teamReport, /PRÉVIA DE COMISSÕES/);
-  assert.match(teamReport, /TOTAL DA EQUIPE\*\nComissão 1%: \*R\$6,00\*\nComissão 2%: \*R\$20,00\*\n💰 Comissão total: \*R\$26,00\*/);
-  assert.match(teamReport, /Maria\*\nComissão 1%: \*R\$1,00\*\nComissão 2%: \*R\$0,00\*/);
+  assert.match(teamReport, /TOTAL DA EQUIPE\*\nComissão de 2%: R\$20,00\nComissão de 1%: R\$6,00\n💰 Comissão total: \*R\$26,00\*/);
+  assert.match(teamReport, /Maria\*\nComissão de 1%: R\$1,00\n💰 Comissão total: \*R\$1,00\*/);
+  assert.ok(teamReport.indexOf('Maria') < teamReport.indexOf('TOTAL DA EQUIPE'));
 });
 
 test('shows a rounding difference without changing the commission total', () => {
@@ -513,7 +514,7 @@ test('shows a rounding difference without changing the commission total', () => 
     movement('round-one', new Date(2026, 7, 11), { totalValue: new Prisma.Decimal(0.50), commissionPercent: new Prisma.Decimal(1) }),
   ];
   const report = formatCommissionReport(summarizeCommissionReport(period, sales, 2));
-  assert.match(report, /Comissão 1%: \*R\$0,01\*\nComissão 2%: \*R\$0,01\*\nAjuste de arredondamento: \*-R\$0,01\*\n💰 Comissão total: \*R\$0,01\*/);
+  assert.match(report, /Comissão de 2%: R\$0,01\nComissão de 1%: R\$0,01\nAjuste de arredondamento: -R\$0,01\n💰 Comissão total: \*R\$0,01\*/);
 });
 
 test('applies 1 percent by category to historical sales and preserves zero commission', () => {

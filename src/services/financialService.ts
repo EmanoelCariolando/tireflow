@@ -329,8 +329,12 @@ async function closingSnapshot(tx: Tx, periodKey: string): Promise<ClosingSnapsh
     lines, sellers: [...sellers.values()].sort((a, b) => a.sellerId.localeCompare(b.sellerId)), adjustments };
 }
 
+function formatPeriod(period: string): string {
+  return period.split('-').reverse().join('/');
+}
+
 export function formatFinancialClosing(snapshot: ClosingSnapshot): string {
-  return [`📒 *FECHAMENTO ${snapshot.period}*`, `Vendas: ${formatCurrency(snapshot.grossRevenue / 100)}`,
+  return [`📒 *VENDAS — FECHAMENTO ${formatPeriod(snapshot.period)}*`, `Vendas: ${formatCurrency(snapshot.grossRevenue / 100)}`,
     `Estornos lançados no mês: ${formatCurrency(snapshot.refunds / 100)}`, `Faturamento líquido: ${formatCurrency(snapshot.netRevenue / 100)}`].join('\n');
 }
 
@@ -353,13 +357,12 @@ function summarizeClosingCommissions(snapshot: ClosingSnapshot) {
 
 export function formatClosingCommissions(snapshot: ClosingSnapshot): string {
   const { sellers, showRates } = summarizeClosingCommissions(snapshot);
-  return formatCommissionSummary(`💵 *COMISSÕES — FECHAMENTO ${snapshot.period}*`, sellers, showRates);
+  return formatCommissionSummary(`💵 *COMISSÕES — FECHAMENTO ${formatPeriod(snapshot.period)}*`, sellers, showRates);
 }
 
 export function formatClosingEmployeeCommissions(snapshot: ClosingSnapshot, branchName: string) {
   const { sellers, showRates } = summarizeClosingCommissions(snapshot);
-  const [year, month] = snapshot.period.split('-');
-  const heading = `💵 *SUA COMISSÃO — ${month}/${year}*\n🏢 ${branchName}`;
+  const heading = `💵 *SUA COMISSÃO — ${formatPeriod(snapshot.period)}*\n🏢 ${branchName}`;
   return sellers.filter(seller => seller.total !== 0 || seller.adjustments !== 0).map(seller => ({
     sellerId: seller.sellerId,
     text: formatIndividualCommission(heading, seller, showRates),
