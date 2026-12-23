@@ -105,6 +105,39 @@ main { margin-left: 240px; padding: 26px 28px 0; }
 #pairing-empty p { font-size: 12px; }
 #pairing-qr { display: block; width: min(300px, 100%); height: auto; max-width: 100%; background: white; image-rendering: pixelated; border-radius: 6px; }
 
+/* Stock list */
+.stock-card { margin-bottom: 16px; }
+.stock-form { display: grid; grid-template-columns: minmax(0, 1fr) 170px 170px auto; align-items: end; gap: 12px; margin-bottom: 8px; }
+.stock-card label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.stock-card input, .stock-card select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; color-scheme: dark; }
+.stock-card input[type="file"] { padding: 5px; }
+.stock-card input::file-selector-button { min-height: 28px; margin-right: 10px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: #253444; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.stock-card select:focus-visible, .stock-group summary:focus-visible { outline: 2px solid #7ac7ff; outline-offset: 2px; }
+.stock-progress:not(:empty) { margin-top: 12px; color: var(--text); font-size: 14px; }
+.stock-card .notice { margin: 14px 0 0; }
+.stock-card .stock-warnings { padding-left: 34px; }
+.stock-group { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.stock-group summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; cursor: pointer; font-size: 14px; }
+.stock-group summary::before { content: ""; width: 7px; height: 7px; margin-right: 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.stock-group[open] summary::before { transform: rotate(45deg); }
+.stock-group small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.stock-count { padding: 1px 9px; border-radius: 999px; background: #26333f; color: #c2d0de; font-size: 12px; }
+.stock-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+.stock-shortcuts .button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+.stock-list { max-height: 460px; margin: 0; padding: 0; overflow: auto; border-top: 1px solid var(--line); list-style: none; scrollbar-color: #4a5a6a transparent; }
+.stock-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; padding: 9px 14px; font-size: 13px; }
+.stock-line + .stock-line { border-top: 1px solid var(--line); }
+.stock-line strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.stock-decision { grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1.2fr); align-items: start; box-shadow: inset 3px 0 var(--amber); }
+.stock-decision.decided { box-shadow: inset 3px 0 var(--green); }
+.stock-value { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.stock-value.up { color: #5fe4a2; }
+.stock-value.down, .stock-value.warning { color: #ffcf6b; }
+.stock-new { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+.stock-new small { grid-column: 1 / -1; }
+.stock-footer { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding: 14px 0 0; border-top: 1px solid var(--line); background: var(--surface); }
+.stock-footer strong { font-size: 14px; }
+
 /* Main grid */
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "controls backups" "updates backups" "logs activities"; align-items: start; gap: 16px; }
 .controls { grid-area: controls; }
@@ -232,6 +265,8 @@ dialog p { margin-bottom: 24px; color: #c3d0dd; font-size: 14px; }
   .backup-button { max-width: 300px; }
 }
 @media (max-width: 700px) {
+  .stock-form, .stock-decision { grid-template-columns: minmax(0, 1fr); }
+  .stock-decision .stock-value { text-align: left; }
   .health { flex-direction: column; align-items: stretch; padding: 16px; }
   .pairing-card { flex-direction: column; align-items: stretch; gap: 16px; }
   .pairing-frame { flex: auto; width: 100%; }

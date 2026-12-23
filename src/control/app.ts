@@ -1,7 +1,8 @@
 import { INCOMPLETE_UPDATE_MESSAGE, type InstalledUpdate, type LastAppliedUpdate } from './applyUpdate.js';
-import { ControlError, OperationGate, type Action } from './server.js';
+import { ControlError, OperationGate, type Action, type StockApproval, type StockUpload } from './server.js';
 import type { BackupStatus, ServiceStatus } from './operations.js';
 import type { UpdateStatus } from './updates.js';
+import { applyStockList, type StockPreview, type StockTask, type StockTaskRequest } from './stockUpdate.js';
 
 interface Overview { version: string | null; whatsappConnected: boolean | null; uptimeSeconds: number | null; lastUpdate: LastAppliedUpdate | null }
 interface ControllerDependencies {
@@ -10,6 +11,7 @@ interface ControllerDependencies {
   update(): Promise<UpdateStatus>;
   applyUpdate?(approved: UpdateStatus): Promise<InstalledUpdate>;
   hasIncompleteUpdate?(): Promise<boolean>;
+  stockTask?: StockTask;
   overview(service: ServiceStatus): Promise<Overview>;
 }
 const labels = { start: 'Iniciar serviço', stop: 'Parar serviço', restart: 'Reiniciar serviço', backup: 'Criar backup', 'check-update': 'Verificar atualização', 'apply-update': 'Aplicar atualização' };
@@ -21,11 +23,47 @@ export function createController(dependencies: ControllerDependencies) {
   let update: UpdateStatus | null = null;
   let updateCheckedAt: string | null = null;
   let backupCheckedAt = 0;
+  let stockRequest: StockTaskRequest | null = null;
   const record = (message: string, success: boolean) => {
     activities.push({ timestamp: new Date().toISOString(), message, success });
     if (activities.length > 20) activities.shift();
   };
+  const stockTask = async () => {
+    if (!dependencies.stockTask) throw new ControlError('A atualização de estoque está desativada neste modo do painel.');
+    if (await dependencies.hasIncompleteUpdate?.()) throw new ControlError(INCOMPLETE_UPDATE_MESSAGE);
+    return dependencies.stockTask;
+  };
   return {
+    previewStock({ pdf, ...upload }: StockUpload): Promise<StockPreview> {
+      return gate.run('stock-preview', async () => {
+        stockRequest = null;
+        const request = { ...upload, pdf: pdf.toString('base64') };
+        const preview = await (await stockTask())('preview', request);
+        stockRequest = request;
+        return preview;
+      });
+    },
+    applyStock({ fingerprint, decisions }: StockApproval) {
+      return gate.run('stock-apply', async () => {
+        try {
+          const task = await stockTask();
+          if (!stockRequest) throw new ControlError('Leia o PDF de novo antes de gravar.');
+          const result = await applyStockList({ ...stockRequest, fingerprint, decisions }, {
+            service: dependencies.service, task,
+            createBackup: async () => { backup = await dependencies.backup('create'); backupCheckedAt = Date.now(); return backup; },
+          });
+          stockRequest = null;
+          const message = `Estoque atualizado: ${result.changed} pneus alterados, ${result.created} cadastrados, ${result.unchanged} já estavam certos e ${result.skipped} ficaram de fora.` +
+            (result.remembered ? '' : ' As ligações de nomes não foram guardadas para a próxima vez.') +
+            (result.startFailed ? ' O bot não religou sozinho: clique em Iniciar.' : '');
+          record(message, true);
+          return { message, startFailed: result.startFailed };
+        } catch (error) {
+          record('Atualizar estoque: falhou', false);
+          throw error;
+        }
+      });
+    },
     async status() {
       const service = await dependencies.service.status();
       return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update, updateCheckedAt,

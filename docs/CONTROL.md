@@ -248,6 +248,27 @@ não terminar, o painel continua acessível e mantém os demais comandos bloquea
 solicite inspeção local sem iniciar outro backup. A conferência em cópia temporária
 tem limite de dois minutos, pois não adquire o bloqueio de criação.
 
+## Atualizar estoque pelo PDF
+
+Em **Estoque**, escolha a lista mensal, informe o dia e a hora em que a contagem
+terminou e clique em **Ler PDF**. A leitura não grava nada.
+
+- Só pneus (categoria `TIRE`) reconhecidos com certeza entram sozinhos. Nome não
+  reconhecido, venda pendente aberta ou lançamento depois da contagem exigem decisão;
+  o botão de gravar fica travado enquanto faltar alguma.
+- Pneu novo: **cadastrar** (medida, nome e, se a loja usa, local; preços do PDF),
+  **é um destes que já existem** (a ligação fica guardada) ou **não mexer**.
+- Linha ilegível, conta que não fecha, pneu repetido, desativado ou duas linhas no mesmo
+  produto ficam de fora. Produto ausente do PDF nunca é zerado.
+- São recusados: outro formato de PDF, lista de outra loja, contagem no futuro ou
+  anterior à última aplicada, e PDF com menos da metade dos pneus reconhecida.
+- Ao confirmar: bot para, backup verificado, gravação em uma única transação, bot volta
+  ao estado anterior. Se o estoque mudou durante a conferência, nada é gravado.
+- Cada mudança vira `ADJUSTMENT` do usuário `Painel TireFlow`, que aparece nos relatórios
+  de movimentação. Vendas, comissões, preços, fotos e locais existentes não mudam.
+- Ligações de nomes e a última contagem ficam em `data/stock-list-state.json` (por loja).
+- Desativado no modo `--local`, que não faz backup.
+
 ## Limites e validação
 
 O bloqueio serializa controles, backups, consultas e instalação deste painel.

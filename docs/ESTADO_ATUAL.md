@@ -36,6 +36,19 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / estoque pelo PDF e mensagens de comissão / 23/12/2026
+Branch: master; commits locais sobre 2a606be, push a cargo do usuário
+Feito: tela "Estoque" no painel (stockPdf, stockPlan, stockTask, stockUpdate, public/stock.js);
+  dependência nova unpdf 3.1.0 (autorizada pelo usuário); mensagens de comissão separadas das vendas
+Ensaio: PDF real de 23/12 em cópia isolada do banco deste PC (não é o do Congo): 782 linhas lidas,
+  698 reconhecidas, 84 para decidir; só estoque mudou, vendas intactas
+Não executado: banco do Congo, serviço NSSM real, WhatsApp, push
+Pendente: total impresso do PDF 1209 x soma 1213 (provável fórmula que pula a 1ª linha, de 4 un.);
+  dailyReportScheduler/todayReportFormatting dependem de outro teste migrar o banco comum
+Guia: docs/CONTROL.md, "Atualizar estoque pelo PDF"
+```
+
+```text
 Agente / tarefa / início: Claude Code (desktop) / integração e validação / 14/12/2026
 Branch e HEAD iniciais: feat/estorno-por-data, 26045ca (1 à frente; remoto em bb20309)
 Alterações locais anteriores: documentação do Codex (AGENTS, README, CLAUDE, docs novos), preservada

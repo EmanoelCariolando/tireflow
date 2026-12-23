@@ -8,6 +8,7 @@
   <title>TireFlow - Painel do Servidor</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
+  <script src="/stock.js" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -25,6 +26,7 @@
       <symbol id="icon-activity" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
       <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 5v2"/></symbol>
       <symbol id="icon-warning" viewBox="0 0 24 24"><path d="m12 3 10 18H2Zm0 6v5m0 3v.01"/></symbol>
+      <symbol id="icon-stock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></symbol>
     </defs>
   </svg>
 
@@ -36,6 +38,7 @@
     <nav>
       <a href="#overview" class="selected"><svg class="icon" aria-hidden="true"><use href="#icon-home"/></svg> Visão geral</a>
       <a href="#system"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg> Controle do sistema</a>
+      <a href="#stock"><svg class="icon" aria-hidden="true"><use href="#icon-stock"/></svg> Estoque</a>
       <a href="#updates"><svg class="icon" aria-hidden="true"><use href="#icon-cloud"/></svg> Atualizações</a>
       <a href="#logs"><svg class="icon" aria-hidden="true"><use href="#icon-logs"/></svg> Logs</a>
       <a href="#backups"><svg class="icon" aria-hidden="true"><use href="#icon-database"/></svg> Backups</a>
@@ -65,6 +68,24 @@
     <section class="card pairing-card" aria-labelledby="pairing-heading" data-state="unavailable">
       <div class="pairing-description"><div class="section-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-whatsapp"/></svg><div><h2 id="pairing-heading">Conectar WhatsApp</h2><p>O QR aparece quando o WhatsApp solicitar autenticação.</p></div></div><span id="pairing-badge" class="badge neutral">Não disponível</span><p id="pairing-instructions">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho.</p><p id="pairing-note" class="footnote" aria-live="polite">Aguardando informação do processo do bot.</p></div>
       <div class="pairing-frame"><canvas id="pairing-qr" width="0" height="0" role="img" aria-label="QR Code atual para conectar o WhatsApp" hidden></canvas><div id="pairing-empty"><svg class="icon" aria-hidden="true"><use href="#icon-whatsapp"/></svg><p>Sem QR no momento</p></div></div>
+    </section>
+
+    <section id="stock" class="card stock-card" aria-labelledby="stock-heading">
+      <div class="section-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-stock"/></svg><div><h2 id="stock-heading">Atualizar estoque pelo PDF</h2><p>Escolha a lista de pneus do mês. Nada é gravado antes de você conferir e confirmar.</p></div></div>
+      <form id="stock-form" class="stock-form">
+        <label class="stock-file">Lista em PDF<input type="file" id="stock-file" accept="application/pdf,.pdf" required></label>
+        <label>Dia da contagem<input type="date" id="stock-day" required></label>
+        <label>Hora em que terminou<input type="time" id="stock-time" required></label>
+        <button class="button primary" id="stock-read">Ler PDF</button>
+      </form>
+      <p class="footnote">A hora serve para separar as vendas feitas depois da contagem.</p>
+      <p id="stock-progress" class="stock-progress" role="status"></p>
+      <div id="stock-message" class="notice" role="alert" hidden></div>
+      <div id="stock-review" hidden>
+        <ul id="stock-warnings" class="notice warning stock-warnings" hidden></ul>
+        <div id="stock-groups"></div>
+        <div class="stock-footer"><div><strong id="stock-summary"></strong><p id="stock-missing"></p></div><button type="button" class="button primary" id="stock-apply" disabled>Fazer backup e atualizar o estoque</button></div>
+      </div>
     </section>
 
     <div class="dashboard-grid">

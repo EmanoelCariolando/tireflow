@@ -158,7 +158,7 @@ function showStatus(data) {
     byId('available-version').textContent = 'Não verificada';
     byId('update-description').textContent = 'Verifique a branch de produção no GitHub.';
   }
-  const busy = { start: 'Iniciando o serviço…', stop: 'Parando o serviço…', restart: 'Reiniciando o serviço…', backup: 'Criando e verificando o backup…', 'verify-backup': 'Conferindo o último backup…', 'check-update': 'Consultando a branch de produção…', 'apply-update': 'Criando backup e instalando a atualização…' };
+  const busy = { start: 'Iniciando o serviço…', stop: 'Parando o serviço…', restart: 'Reiniciando o serviço…', backup: 'Criando e verificando o backup…', 'verify-backup': 'Conferindo o último backup…', 'check-update': 'Consultando a branch de produção…', 'apply-update': 'Criando backup e instalando a atualização…', 'stock-preview': 'Lendo o PDF do estoque…', 'stock-apply': 'Atualizando o estoque…' };
   byId('control-hint').textContent = data.busy ? busy[data.busy] : data.service.canControl ? 'Comandos disponíveis para a instalação validada.' : 'Controles exigem configuração válida e permissões administrativas.';
   const backup = data.backup;
   byId('backup-date').textContent = date(backup?.createdAt);

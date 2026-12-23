@@ -13,6 +13,7 @@ import { applyInstallationUpdate, hasIncompleteUpdate, INCOMPLETE_UPDATE_MESSAGE
 import { readPairingSnapshot } from './pairingBridge.js';
 import type { ServiceStatus } from './operations.js';
 import { LocalProcessController } from './localProcess.js';
+import { createStockTask } from './stockUpdate.js';
 
 async function main(): Promise<void> {
   const config = await loadControlConfig(PROJECT_ROOT);
@@ -56,6 +57,7 @@ async function main(): Promise<void> {
       metadata = await readMetadata().catch(() => metadata);
       return result;
     },
+    stockTask: localMode ? undefined : createStockTask(PROJECT_ROOT),
     hasIncompleteUpdate: () => localMode ? Promise.resolve(false) : hasIncompleteUpdate(PROJECT_ROOT),
     overview: async state => {
       const heartbeat = state.state === 'online' ? await readHeartbeat(PROJECT_ROOT, state.pid) : null;
@@ -69,6 +71,7 @@ async function main(): Promise<void> {
   const assets = new Map(await Promise.all([
     ['/', 'index.html', 'text/html; charset=utf-8'],
     ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+    ['/stock.js', 'stock.js', 'text/javascript; charset=utf-8'],
     ['/style.css', 'style.css', 'text/css; charset=utf-8'],
   ].map(async ([pathname, file, type]) => [pathname, { content: await readFile(path.join(publicDirectory, file), 'utf8'), type }] as const)));
   const server = startPanel({
@@ -91,6 +94,7 @@ async function main(): Promise<void> {
     logs: () => logs.read(),
     pairing: () => readPairingSnapshot(PROJECT_ROOT, recentService?.state === 'online' && Date.now() - serviceCheckedAt < 7500 ? recentService.pid : null),
     action: (action, expectedCommit) => controller.action(action, expectedCommit),
+    stock: { preview: upload => controller.previewStock(upload), apply: approval => controller.applyStock(approval) },
     asset: async pathname => assets.get(pathname) ?? null,
   });
   server.on('listening', () => console.log(`TireFlow Control${localMode ? ' local (bot real, inicialmente parado)' : ''}: http://127.0.0.1:${port}`));
