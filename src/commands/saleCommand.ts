@@ -14,6 +14,7 @@ import {
 import {
   forwardMessageToBoss,
   sendBossTextNotification,
+  sendOfficialGroupNotification,
 } from '../services/notificationService.js';
 import {
   clearSaleSession,
@@ -23,6 +24,7 @@ import {
   PaymentMethod,
   SaleSession,
   saveSaleSession,
+  type ReceiptPaymentMethod,
 } from '../utils/saleSessionStore.js';
 import {
   clearAllOperationSessions,
@@ -51,6 +53,8 @@ import {
 } from '../services/productService.js';
 import { formatProductChoiceQuestion, formatProductList } from './pneuCommand.js';
 import { formatAdditionalTireQuestion, formatQuantityQuestion } from '../utils/operationPrompts.js';
+import { isBoss } from '../services/bossPendingService.js';
+import { parseBinaryResponse } from '../utils/binaryResponse.js';
 import { registerPendingSale } from '../services/pendingSaleService.js';
 import { sendPendingSaleEmployeeReminder } from '../services/pendingSaleEmployeeNotification.js';
 import {
@@ -94,6 +98,7 @@ import {
   formatPaymentMenu,
   formatPendingPriceQuestion,
   formatPriceTypeQuestion,
+  formatBossReceiptQuestion,
   formatReceiptRequest,
   formatRegisteredSale,
   formatSaleConfirmation,
@@ -312,7 +317,7 @@ export async function handleSaleConversation(message: Message, body: string): Pr
   }
 
   if (session.step === 'awaiting_photo') {
-    await handlePhotoStep(message, session);
+    await handlePhotoStep(message, session, normalizedBody);
     return true;
   }
 
@@ -550,6 +555,7 @@ async function continueDirectPayment(
     paymentMethod,
     isTransferSale: undefined,
     transferCity: undefined,
+    missingReceipts: undefined,
   };
 
   if (!isPaymentReceiptRequired(paymentMethod) && !cleanSession.pendingSaleId) {
@@ -573,6 +579,11 @@ async function continueDirectPayment(
     updatedAt: Date.now(),
   };
   saveSaleSession(nextSession);
+
+  if (nextSession.bossPrivate) {
+    await message.reply(formatBossReceiptQuestion(paymentMethod));
+    return;
+  }
 
   if (paymentMethod === 'Nota') {
     await message.reply('📎 *NOTA/PEDIDO*\nEnvie a foto.');
@@ -1137,13 +1148,18 @@ async function handleMixedAmountStep(
     paymentBreakdown,
     pendingReceiptMethods,
     receipts: [],
+    missingReceipts: undefined,
     updatedAt: Date.now(),
   };
   saveSaleSession(nextSession);
-  await message.reply(formatReceiptRequest(pendingReceiptMethods[0], true));
+  await message.reply(receiptRequest(session, pendingReceiptMethods[0]));
 }
 
-async function handlePhotoStep(message: Message, session: SaleSession): Promise<void> {
+function receiptRequest(session: SaleSession, method: ReceiptPaymentMethod | undefined): string {
+  return session.bossPrivate && method ? formatBossReceiptQuestion(method) : formatReceiptRequest(method, true);
+}
+
+async function handlePhotoStep(message: Message, session: SaleSession, normalizedBody: string): Promise<void> {
   const receiptMethod = session.pendingReceiptMethods?.[0];
 
   if (!receiptMethod) {
@@ -1152,7 +1168,14 @@ async function handlePhotoStep(message: Message, session: SaleSession): Promise<
     return;
   }
 
-  if (!isReceiptImageMessage(message)) {
+  const hasReceipt = isReceiptImageMessage(message);
+  const bossAnswer = session.bossPrivate && !hasReceipt ? parseBinaryResponse(normalizedBody) : null;
+  if (session.bossPrivate && !hasReceipt && bossAnswer !== false) {
+    await message.reply(bossAnswer ? formatReceiptRequest(receiptMethod, true) : formatBossReceiptQuestion(receiptMethod));
+    return;
+  }
+
+  if (!hasReceipt && bossAnswer === null) {
     await message.reply(
       receiptMethod === 'Dinheiro'
         ? formatMissingReceiptMessage(receiptMethod)
@@ -1165,27 +1188,30 @@ async function handlePhotoStep(message: Message, session: SaleSession): Promise<
 
   const receiptMessageId = getSerializedMessageId(message);
 
-  if (!receiptMessageId) {
+  if (hasReceipt && !receiptMessageId) {
     logReceiptMessageIdDiagnostics(message);
     await message.reply('Não consegui identificar a imagem. Envie a foto novamente.');
     return;
   }
 
-  console.log('[SALE] Receipt image accepted', {
-    messageId: receiptMessageId,
-    type: message.type,
-    from: message.from,
-    author: message.author,
-  });
+  if (receiptMessageId && hasReceipt) {
+    console.log('[SALE] Receipt image accepted', {
+      messageId: receiptMessageId,
+      type: message.type,
+      from: message.from,
+      author: message.author,
+    });
+  }
 
   const receipts = [
     ...(session.receipts ?? []),
-    {
-      paymentMethod: receiptMethod,
-      messageId: receiptMessageId,
-      message,
-    },
+    ...(hasReceipt && receiptMessageId
+      ? [{ paymentMethod: receiptMethod, messageId: receiptMessageId, message }]
+      : []),
   ];
+  const missingReceipts = hasReceipt
+    ? session.missingReceipts
+    : [...(session.missingReceipts ?? []), receiptMethod];
   const pendingReceiptMethods = session.pendingReceiptMethods?.slice(1) ?? [];
 
   if (receiptMethod === 'Nota') {
@@ -1194,6 +1220,7 @@ async function handlePhotoStep(message: Message, session: SaleSession): Promise<
       ...session,
       step: isTransferSale ? 'awaiting_transfer_city' : 'awaiting_city_hall_confirmation',
       receipts,
+      missingReceipts,
       pendingReceiptMethods,
       updatedAt: Date.now(),
     });
@@ -1212,14 +1239,17 @@ async function handlePhotoStep(message: Message, session: SaleSession): Promise<
       ...session,
       step: 'awaiting_photo',
       receipts,
+      missingReceipts,
       pendingReceiptMethods,
       updatedAt: Date.now(),
     });
     await message.reply(
       [
-        `✅ Comprovante do *${formatMethodForSentence(receiptMethod)}* recebido.`,
+        hasReceipt
+          ? `✅ Comprovante do *${formatMethodForSentence(receiptMethod)}* recebido.`
+          : '👍 Certo, sem comprovante.',
         '',
-        formatReceiptRequest(nextReceiptMethod, true),
+        receiptRequest(session, nextReceiptMethod),
       ].join('\n')
     );
     return;
@@ -1229,11 +1259,14 @@ async function handlePhotoStep(message: Message, session: SaleSession): Promise<
     ...session,
     step: 'awaiting_confirmation',
     receipts,
+    missingReceipts,
     pendingReceiptMethods,
     updatedAt: Date.now(),
   };
   saveSaleSession(nextSession);
-  const receiptConfirmation = session.paymentMethod === 'Misto'
+  const receiptConfirmation = !hasReceipt
+    ? '👍 Certo, sem comprovante.'
+    : session.paymentMethod === 'Misto'
     ? `✅ Comprovante do *${formatMethodForSentence(receiptMethod)}* recebido.`
     : '✅ Comprovante recebido.';
   await message.reply(`${receiptConfirmation}\n\n${formatSaleConfirmation(nextSession)}`);
@@ -1405,6 +1438,7 @@ async function handleConfirmationStep(
       paymentBreakdown: undefined,
       pendingReceiptMethods: undefined,
       receipts: undefined,
+      missingReceipts: undefined,
       isTransferSale: undefined,
       transferCity: undefined,
       isCityHallSale: undefined,
@@ -1461,9 +1495,12 @@ async function handleConfirmationStep(
       );
       await Promise.all([
         runPostCommitTask('pending sale group confirmation', () => message.reply(confirmation)),
-        runPostCommitTask('pending sale boss notification', () =>
-          sendBossTextNotification(`🔔 *NOVA PENDÊNCIA*\n\n${confirmation}`)
-        ),
+        // The boss already receives the question about their own reservation.
+        runPostCommitTask('pending sale boss notification', async () => {
+          if (!await isBoss(pendingSale.assignedTo.phone)) {
+            await sendBossTextNotification(`🔔 *NOVA PENDÊNCIA*\n\n${confirmation}`);
+          }
+        }),
       ]);
     } catch (error) {
       if (error instanceof InsufficientStockError) {
@@ -1561,6 +1598,16 @@ async function handleConfirmationStep(
     registeredSale.items[0]?.currentStock ?? 0,
     registeredSale.items
   );
+
+  if (session.bossPrivate) {
+    // The boss is already in the private chat, so the copy goes to the group instead.
+    await Promise.all([
+      runPostCommitTask('boss sale private confirmation', () => message.reply(groupMessage)),
+      runPostCommitTask('boss sale group notification', () => sendOfficialGroupNotification(groupMessage)),
+    ]);
+    clearSaleSession(session.userId, session.chatId);
+    return;
+  }
 
   await Promise.all([
     runPostCommitTask('sale group confirmation', () => message.reply(groupMessage)),

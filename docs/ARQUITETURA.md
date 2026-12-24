@@ -181,7 +181,7 @@ Plano de ativação/rollback: [FINANCIAL_ACTIVATION.md](FINANCIAL_ACTIVATION.md)
 | `venda <item> <quantidade>`, `entrada <item>`, `ajuste <item>` | Operações após consulta; conversas com confirmação |
 | `preco <item>`, `foto <item>`, `addfoto <item>`, `nome <item>`, `local <item>` | Manutenção de cadastro e imagem |
 | `cadastrar pneu`, `menu` | Cadastro e menu; opção 7 de estorno só para administrador |
-| `pendente` / `pendentes` | Listagem e resolução de reservas |
+| `pendente` / `pendentes` | Listagem e resolução de reservas; no privado, só o responsável configurado (veja [BAIXA_DO_PATRAO.md](BAIXA_DO_PATRAO.md)) |
 | `baixo` / `baixo estoque`, `mais vendidos`, `relatorio hoje` | Relatórios de consulta |
 | `relatorio estoque`, `relatorio mensal`, `relatorio comissoes` | Conferência atual, período e comissões |
 | `financeiro`, `estorno`, `retorno estorno`, `fechar mes`, `fechamento`, `pagar comissao` | Consulte a sintaxe em FINANCIAL_RULES |
@@ -203,7 +203,10 @@ Operações comuns são coletivas no grupo oficial, sem exigir role/atividade do
 outros grupos são bloqueados, com exceção da descoberta `grupo id`. Privado só em
 ambiente não produtivo com flag explícita. Produção exige flag privada `false`.
 Identidades `@c.us` e `@lid` não são equiparadas automaticamente. Números de dono e
-responsável servem a notificações, não concedem autorização de comandos.
+responsável servem a notificações, não concedem autorização de comandos. Única exceção
+(pedido do usuário, 23/12/2026): `bossPendingService` usa `BOSS_PRIVATE_NUMBER` para abrir
+o privado do patrão somente à baixa das próprias pendências. A ligação entre `@c.us` e
+`@lid` vem de `getContactLidAndPhone`; sem confirmação do WhatsApp, o acesso é negado.
 
 | Automação | Estado e limites |
 | --- | --- |
@@ -212,7 +215,7 @@ responsável servem a notificações, não concedem autorização de comandos.
 | Mensal ao responsável | `monthlyReportScheduler`, a partir do dia 1, mês anterior; texto e PDF com progresso persistido |
 | Comissões ao responsável | A partir do dia 20; relatório não implica fechamento ou pagamento |
 | Comissões privadas por funcionário | HEAD `26045ca`: depende de fechamento existente, funcionário ativo e conta válida; marcador por período/vendedor |
-| Pendências | Privado ao responsável da pendência, inclusive na abertura, e às 09:00; grupo às 16:00, relógio São Paulo |
+| Pendências | Privado ao responsável da pendência, inclusive na abertura, e às 09:00; grupo às 16:00, relógio São Paulo. As do patrão só vão ao grupo após 3 dias sem resposta |
 | Dicas de busca | Opt-in, dois horários configurados, padrão 08:30/14:00; catálogo ativo, rotação persistida antes do envio |
 | Saúde | Monitor/log e heartbeat do painel; ver `healthService` e `control/heartbeat` |
 

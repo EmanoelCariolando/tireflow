@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { MovementType, PendingSaleStatus, ProductCategory } from '@prisma/client';
+import { MovementType, ProductCategory } from '@prisma/client';
 import { PROJECT_ROOT } from '../config/appPaths.js';
 import env from '../config/env.js';
 import { resolveSqliteDatabasePath } from '../database/databasePath.js';
@@ -11,13 +11,13 @@ import { movementRepository } from '../repositories/movementRepository.js';
 import { userRepository } from '../repositories/userRepository.js';
 import { generateMovementCode } from '../utils/generateMovementCode.js';
 import { parseStockLocationChoice } from '../utils/stockLocation.js';
+import { PANEL_USER, readCatalog } from './stockCatalog.js';
 import { readStockPdf, StockListError } from './stockPdf.js';
-import { buildStockPlan, resolveStockPlan, StockPlanError, type CatalogProduct, type RememberedNames } from './stockPlan.js';
+import { buildStockPlan, resolveStockPlan, StockPlanError, type RememberedNames } from './stockPlan.js';
 import type { StockPreview, StockResult, StockTaskRequest } from './stockUpdate.js';
 
 const STATE_FILE = path.join(PROJECT_ROOT, 'data', 'stock-list-state.json');
 const UNITS = ['CONGO', 'MONTEIRO'];
-const PANEL_USER = { phone: 'painel', name: 'Painel TireFlow' };
 
 interface State { names: RememberedNames; last: { hash: string; countedAt: string; appliedAt: string } | null }
 
@@ -31,24 +31,6 @@ async function readState(): Promise<State> {
   const state = JSON.parse(text) as State;
   if (!state || typeof state.names !== 'object' || !state.names) throw new Error('Invalid stock list state.');
   return state;
-}
-
-async function readCatalog(countedAt: Date): Promise<CatalogProduct[]> {
-  const [products, reserved, moved] = await Promise.all([
-    prisma.product.findMany({ where: { category: ProductCategory.TIRE }, orderBy: { id: 'asc' },
-      select: { id: true, reference: true, description: true, stock: true, stockLocation: true, isActive: true } }),
-    prisma.pendingSaleItem.groupBy({ by: ['productId'], where: { pendingSale: { status: PendingSaleStatus.OPEN } }, _sum: { quantity: true } }),
-    prisma.movement.findMany({ where: { createdAt: { gt: countedAt }, type: { not: MovementType.PRICE_CHANGE },
-      // Corrections made by a previous list are not sales or arrivals.
-      user: { phone: { not: PANEL_USER.phone } }, previousStock: { not: null }, newStock: { not: null } },
-      select: { productId: true, previousStock: true, newStock: true } }),
-  ]);
-  const reservedBy = new Map(reserved.map(item => [item.productId, item._sum.quantity ?? 0]));
-  const movedBy = new Map<string, number>();
-  for (const { productId, previousStock, newStock } of moved) {
-    movedBy.set(productId, (movedBy.get(productId) ?? 0) + newStock! - previousStock!);
-  }
-  return products.map(product => ({ ...product, reserved: reservedBy.get(product.id) ?? 0, movedAfter: movedBy.get(product.id) ?? 0 }));
 }
 
 async function prepare(request: StockTaskRequest) {

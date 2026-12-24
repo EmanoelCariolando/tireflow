@@ -36,6 +36,22 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / baixa do patrão no privado / 23/12/2026
+Branch: master sobre fb89cde; commit e push autorizados pelo usuário em 24/12/2026
+Feito: bossPendingService, bossPendingCommand, calendarDays; ajustes em venda, pendência, lembretes,
+  relatório mensal e lista de estoque. Sem migração, sem dependência nova. Guia: docs/BAIXA_DO_PATRAO.md
+Testes: typecheck código 0; suíte completa 808/808 (92 arquivos, em duas metades paralelas)
+Não importar src/control/stockTask.ts em teste: é um worker e fica esperando stdin; use stockCatalog.ts
+Não executado: WhatsApp real, bancos das lojas
+Congo (24/12): em 95f74e8, banco em dia (13 migrações, faltará a 20261205), serviço TireFlowCongo ligado;
+  atualizar pelo painel, em hora calma, e testar a baixa com um pneu só
+A conferir na loja: BOSS_PRIVATE_NUMBER preenchido; dono em OWNER_PHONE ou como ADMIN
+Pendente (anterior): venda de pendência aberta ANTES da contagem e concluída depois ainda conta como
+  saída posterior em stockCatalog.readCatalog; a tela pede decisão nesses casos
+Próxima: entrada por XML (falta XML real). O menu já usa a opção 7 para estorno (administrador)
+```
+
+```text
 Agente / tarefa / data: Claude Code / estoque pelo PDF e mensagens de comissão / 23/12/2026
 Branch: master; commits locais sobre 2a606be, push a cargo do usuário
 Feito: tela "Estoque" no painel (stockPdf, stockPlan, stockTask, stockUpdate, public/stock.js);

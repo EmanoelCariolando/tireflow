@@ -1,5 +1,6 @@
 import { MovementType, Prisma } from '@prisma/client';
 import type { FinancialReportRefund } from '../../repositories/financialLedgerRepository.js';
+import { PENDING_EXIT_OBSERVATION } from '../pendingSaleService.js';
 import type { ReportPendingSale } from '../../repositories/pendingSaleReportRepository.js';
 import { allocateCommissionCents } from '../../utils/commissionAllocation.js';
 import { getCommissionPercentForCategory } from '../../utils/commissionRates.js';
@@ -122,7 +123,8 @@ function describeMovement(movement: MonthlyMovementWithRelations, pending: Repor
       return { ...row, event: movement.previousStock === 0 && Number(movement.newStock) > 0 ? 'Reposição' : 'Entrada',
         detail: [movement.supplier, movement.invoiceNumber ? `Nota ${movement.invoiceNumber}` : null].filter(Boolean).join(' · ') };
     case MovementType.ADJUSTMENT: {
-      const returned = movement.observation?.startsWith('Retorno da pendência ');
+      const returned = movement.observation?.startsWith('Retorno da pendência ') ||
+        movement.observation?.startsWith(PENDING_EXIT_OBSERVATION);
       const physicalReturn = movement.reason?.startsWith('Devolução física do estorno ');
       return { ...row, event: returned ? 'Pendência encerrada sem venda' : physicalReturn ? 'Devolução ao estoque' : 'Ajuste de estoque',
         detail: [cleanDetail(movement.reason), returned || physicalReturn ? undefined : cleanDetail(movement.observation)].filter(Boolean).join(' · ') };
@@ -144,7 +146,8 @@ export function buildMonthlyPdfData(input: Input): MonthlyPdfData {
   const returnObservations = new Set(selected.filter(movement => movement.type === MovementType.ADJUSTMENT).map(movement => movement.observation));
 
   for (const pending of pendingSales) {
-    const returnedInHistory = returnObservations.has(`Retorno da pendência ${pending.code}`);
+    const returnedInHistory = returnObservations.has(`Retorno da pendência ${pending.code}`) ||
+      returnObservations.has(`${PENDING_EXIT_OBSERVATION}${pending.code}`);
     for (const item of pending.items) {
       rows.push({ date: pending.createdAt, employee: pending.createdBy.name, reference: item.reference, description: item.description,
         quantity: item.quantity, event: 'Reserva', detail: `Responsável pela pendência · ${pending.assignedTo.name}`,

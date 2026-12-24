@@ -98,6 +98,10 @@ export async function getBossChatId(): Promise<string | null> {
   return bossChatId;
 }
 
+export function getOwnerChatId(): Promise<string | null> {
+  return getPrivateChatId(env.ownerPhone);
+}
+
 export async function warmUpNotificationTargets(): Promise<void> {
   const warmUpTasks: Promise<string | null>[] = [];
 

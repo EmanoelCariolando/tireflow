@@ -1,5 +1,7 @@
 import type { Message } from 'whatsapp-web.js';
+import { canResolveBossPending, isBoss } from '../services/bossPendingService.js';
 import {
+  closePendingSaleWithoutSale,
   decimalToNumber,
   findOpenPendingSaleById,
   findOpenPendingSales,
@@ -18,12 +20,15 @@ import {
 import { saveSaleSession, type SaleItem, type SaleSession } from '../utils/saleSessionStore.js';
 import { formatPaymentMenu } from './saleFormatting.js';
 import {
+  formatPendingClosedWithoutSale,
   formatPendingKeptOpen,
   formatPendingReturned,
   formatPendingSaleList,
   formatPendingStatusQuestion,
+  formatPendingTransferred,
 } from './pendingSaleFormatting.js';
 
+export const TRANSFER_REASON = 'Levado para a outra loja';
 const PENDING_COMMAND_REGEX = /^pend[eê]ntes?$/i;
 
 export function isPendingSaleCommand(body: string): boolean {
@@ -81,13 +86,21 @@ export async function handlePendingSaleConversation(
       return true;
     }
 
+    const bossSale = await isBoss(pendingSale.assignedTo.phone);
+    if (bossSale && !await canResolveBossPending(userId)) {
+      clearPendingSaleResolutionSession(userId, chatId);
+      await message.reply(`🔒 Só *${pendingSale.assignedTo.name}* ou um administrador pode dar baixa nesta pendência.`);
+      return true;
+    }
+
     savePendingSaleResolutionSession({
       ...session,
       step: 'awaiting_status',
       selectedPendingSaleId: pendingSale.id,
       updatedAt: Date.now(),
     });
-    await message.reply(formatPendingStatusQuestion(pendingSale));
+    await message.reply(formatPendingStatusQuestion(pendingSale,
+      bossSale ? { canCloseWithoutSale: !await isBoss(userId) } : undefined));
     return true;
   }
 
@@ -143,11 +156,34 @@ export async function handlePendingSaleConversation(
     return true;
   }
 
-  await message.reply(`❌ Opção inválida.\n\n${formatPendingStatusQuestion(pendingSale)}`);
+  const boss = await isBoss(pendingSale.assignedTo.phone)
+    ? { canCloseWithoutSale: !await isBoss(userId) }
+    : undefined;
+  if (boss && (normalized === '4' || (normalized === '5' && boss.canCloseWithoutSale))) {
+    clearPendingSaleResolutionSession(userId, chatId);
+    const transferred = normalized === '4';
+    try {
+      const closed = await closePendingSaleWithoutSale(pendingSale.id, userId, await getContactName(message, userId),
+        transferred ? TRANSFER_REASON : 'Uso próprio, sem venda');
+      const confirmation = transferred ? formatPendingTransferred(closed) : formatPendingClosedWithoutSale(closed);
+      await Promise.all([
+        runPostCommitTask('pending exit group confirmation', () => message.reply(confirmation)),
+        runPostCommitTask('pending exit boss notification', () => sendBossTextNotification(confirmation)),
+      ]);
+    } catch (error) {
+      if (!(error instanceof PendingSaleNotOpenError)) console.error('[PENDING_SALE] Error closing without a sale:', error);
+      await message.reply(error instanceof PendingSaleNotOpenError
+        ? '⚠️ Essa pendência já foi resolvida por outra pessoa.'
+        : 'Ocorreu um erro ao encerrar a pendência. Tente novamente.');
+    }
+    return true;
+  }
+
+  await message.reply(`❌ Opção inválida.\n\n${formatPendingStatusQuestion(pendingSale, boss)}`);
   return true;
 }
 
-function mapPendingSaleToSaleSession(
+export function mapPendingSaleToSaleSession(
   pendingSale: PendingSaleWithDetails,
   userId: string,
   chatId: string
@@ -203,7 +239,7 @@ function parsePositiveInteger(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-async function getContactName(message: Message, fallback: string): Promise<string> {
+export async function getContactName(message: Message, fallback: string): Promise<string> {
   try {
     const contact = await message.getContact();
     return contact.pushname || contact.name || contact.number || fallback;

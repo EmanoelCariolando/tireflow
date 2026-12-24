@@ -40,6 +40,8 @@ export interface ReturnedPendingSale {
   stocks: Array<{ productId: string; currentStock: number }>;
 }
 
+export const PENDING_EXIT_OBSERVATION = 'Baixa sem venda da pendência ';
+
 export class PendingSaleNotOpenError extends Error {
   constructor() {
     super('Pending sale is no longer open.');
@@ -218,6 +220,97 @@ export async function returnPendingSaleToStock(
       },
       stocks,
     };
+  }));
+}
+
+export function canSplitPendingSale(pendingSale: PendingSaleWithDetails): boolean {
+  // shortcut: a discounted reservation is resolved whole; split its discount too if partial closing is ever needed there.
+  return pendingSale.originalTotalValue === null && pendingSale.discountAmount === null &&
+    pendingSale.discountPercent === null &&
+    pendingSale.items.reduce((sum, item) => sum + Math.round(Number(item.totalValue) * 100), 0) ===
+      Math.round(Number(pendingSale.totalValue) * 100) &&
+    pendingSale.items.every((item) => Number.isInteger(
+      Number((Math.round(Number(item.totalValue) * 100) / item.quantity).toFixed(6))
+    ));
+}
+
+/** Moves part of one item to its own open reservation, so each part can have a different outcome. Stock does not change. */
+export async function splitPendingSale(
+  pendingSaleId: string,
+  itemId: string,
+  quantity: number
+): Promise<PendingSaleWithDetails> {
+  return withInventoryMutationLock(() => prisma.$transaction(async (tx) => {
+    const source = await tx.pendingSale.findUnique({ where: { id: pendingSaleId }, include: pendingSaleInclude });
+    if (!source || source.status !== PendingSaleStatus.OPEN) throw new PendingSaleNotOpenError();
+    const item = source.items.find((candidate) => candidate.id === itemId);
+    if (!item || !Number.isInteger(quantity) || quantity <= 0 || quantity > item.quantity) {
+      throw new Error('Invalid pending sale split.');
+    }
+    if (source.items.length === 1 && quantity === item.quantity) return source;
+    if (!canSplitPendingSale(source)) throw new Error('A discounted pending sale cannot be split.');
+
+    const unitInCents = Math.round(Number(item.totalValue) * 100) / item.quantity;
+    const partTotal = Math.round(unitInCents * quantity) / 100;
+    const remaining = item.quantity - quantity;
+    const part = await tx.pendingSale.create({ data: {
+      code: `#PD-${String(await tx.pendingSale.count() + 1).padStart(6, '0')}`,
+      createdByUserId: source.createdByUserId,
+      assignedUserId: source.assignedUserId,
+      totalValue: partTotal,
+      createdAt: source.createdAt,
+      items: { create: {
+        position: 0, productId: item.productId, reference: item.reference, description: item.description,
+        quantity, cashPrice: item.cashPrice, creditPrice: item.creditPrice,
+        tenInstallmentPrice: item.tenInstallmentPrice, priceType: item.priceType, unitPrice: item.unitPrice,
+        totalValue: partTotal, previousStock: item.reservedStock + quantity, reservedStock: item.reservedStock,
+      } },
+    }, include: pendingSaleInclude });
+
+    if (remaining === 0) await tx.pendingSaleItem.delete({ where: { id: item.id } });
+    else await tx.pendingSaleItem.update({ where: { id: item.id }, data: {
+      quantity: remaining,
+      totalValue: Math.round(unitInCents * remaining) / 100,
+      reservedStock: item.reservedStock + quantity,
+    } });
+    await tx.pendingSale.update({ where: { id: source.id }, data: {
+      totalValue: (Math.round(Number(source.totalValue) * 100) - Math.round(partTotal * 100)) / 100,
+    } });
+    return part;
+  }));
+}
+
+/** Closes a reservation whose products left the store without a sale. The stock already dropped when it was opened. */
+export async function closePendingSaleWithoutSale(
+  pendingSaleId: string,
+  responsiblePhone: string,
+  responsibleName: string,
+  reason: string
+): Promise<PendingSaleWithDetails> {
+  return withInventoryMutationLock(() => prisma.$transaction(async (tx) => {
+    const pendingSale = await tx.pendingSale.findUnique({ where: { id: pendingSaleId }, include: pendingSaleInclude });
+    if (!pendingSale || pendingSale.status !== PendingSaleStatus.OPEN) throw new PendingSaleNotOpenError();
+    // RETURNED means "closed without a sale"; the movement below tells whether the units came back.
+    const claimed = await tx.pendingSale.updateMany({
+      where: { id: pendingSaleId, status: PendingSaleStatus.OPEN },
+      data: { status: PendingSaleStatus.RETURNED, resolvedAt: new Date() },
+    });
+    if (claimed.count !== 1) throw new PendingSaleNotOpenError();
+    const responsible = await userRepository.upsertByPhone(responsiblePhone, responsibleName, tx);
+    const adjustmentCount = await movementRepository.countByType(MovementType.ADJUSTMENT, tx);
+    for (const [index, item] of pendingSale.items.entries()) {
+      await movementRepository.create({
+        code: generateMovementCode('A', adjustmentCount + index + 1),
+        type: MovementType.ADJUSTMENT,
+        product: { connect: { id: item.productId } },
+        user: { connect: { id: responsible.id } },
+        quantity: item.quantity,
+        // No balance here: the reservation already recorded this exit.
+        observation: `${PENDING_EXIT_OBSERVATION}${pendingSale.code}`,
+        reason,
+      }, tx);
+    }
+    return pendingSale;
   }));
 }
 

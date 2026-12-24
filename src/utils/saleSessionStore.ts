@@ -98,6 +98,10 @@ export interface SaleSession {
   pendingAssigneeId?: string;
   pendingAssigneeName?: string;
   wasPending?: boolean;
+  /** Closed by the boss in their private chat: the receipt becomes optional and the group is notified. */
+  bossPrivate?: boolean;
+  /** Payments the boss confirmed without a receipt. */
+  missingReceipts?: ReceiptPaymentMethod[];
   pendingPriceChanged?: boolean;
   pendingPreviousTotalValue?: number;
   items?: SaleItem[];

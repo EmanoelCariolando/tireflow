@@ -464,7 +464,28 @@ export function formatMissingReceiptMessage(paymentMethod: ReceiptPaymentMethod)
   return '📎 Envie a *nota/comprovante* para continuar.';
 }
 
+/** Only the boss, in their private chat, may close a sale without a receipt. */
+export function formatBossReceiptQuestion(paymentMethod: ReceiptPaymentMethod): string {
+  const label = paymentMethod === 'Nota' ? 'A FOTO DA NOTA/PEDIDO' : 'O COMPROVANTE';
+  return [
+    `📎 *VOCÊ TEM ${label}?*`,
+    `Pagamento: *${paymentMethod}*`,
+    '',
+    '1️⃣ Sim, vou enviar',
+    '2️⃣ Não tenho',
+    '',
+    'Se a foto já estiver com você, pode mandar direto.',
+  ].join('\n');
+}
+
 function formatPaymentLines(session: SaleSession): string[] {
+  const lines = formatPaymentMethodLines(session);
+  return session.missingReceipts?.length
+    ? [...lines, `📎 Sem comprovante: *${session.missingReceipts.join(' e ')}* (informado por ${session.pendingAssigneeName ?? 'responsável'})`]
+    : lines;
+}
+
+function formatPaymentMethodLines(session: SaleSession): string[] {
   if (session.paymentMethod !== 'Misto') {
     return [`Pagamento: *${session.paymentMethod}*${formatPriceTypeSuffix(session)}`];
   }

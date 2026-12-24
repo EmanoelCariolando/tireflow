@@ -70,6 +70,8 @@ import { getSaleSession } from '../utils/saleSessionStore.js';
 import { getEntrySession } from '../utils/entrySessionStore.js';
 import { getProductRegistrationSession } from '../utils/productRegistrationSessionStore.js';
 import { handleProductActionConversation } from '../commands/productActionCommand.js';
+import { handleBossPrivateMessage } from '../commands/bossPendingCommand.js';
+import { isBoss } from '../services/bossPendingService.js';
 import {
   handlePendingSaleCommand,
   handlePendingSaleConversation,
@@ -130,13 +132,15 @@ export async function handleIncomingMessage(message: Message): Promise<void> {
     return;
   }
 
-  if (!isAuthorizedChat(message)) {
+  const authorized = isAuthorizedChat(message);
+  // The boss's private chat is open only for closing their own reservations.
+  if (!authorized && (isGroupMessage(message) || !await isBoss(message.from))) {
     return;
   }
 
   const processed = await runOperationMessage(
     getMessageUserId(message), getMessageChatId(message),
-    () => handleAuthorizedMessage(message, body)
+    () => authorized ? handleAuthorizedMessage(message, body) : handleBossPrivateMessage(message, body)
   );
   if (!processed) {
     await message.reply('⏳ Processando sua mensagem anterior. Aguarde a conclusão e envie o comando novamente. Esta mensagem não foi aplicada.');

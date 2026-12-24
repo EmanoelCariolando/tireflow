@@ -1,4 +1,7 @@
+import type { BossPendingAction } from '../services/bossPendingService.js';
+import env from '../config/env.js';
 import type { PendingSaleWithDetails, ReturnedPendingSale } from '../services/pendingSaleService.js';
+import { calendarDaysBetween } from '../utils/calendarDays.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { getSaleItems } from '../utils/saleSessionHelpers.js';
 import type { SaleSession } from '../utils/saleSessionStore.js';
@@ -32,7 +35,7 @@ export function formatPendingSaleConfirmation(session: SaleSession): string {
     `👤 Responsável: *${session.pendingAssigneeName ?? session.pendingAssigneeId ?? 'não informado'}*`,
     `💰 Total previsto: *${formatCurrency(session.totalValue ?? 0)}*`,
     '',
-    `⚠️ Ao confirmar, os ${stockLabel} sairão do estoque e ficarão aguardando a confirmação de Monteiro.`,
+    `⚠️ Ao confirmar, os ${stockLabel} sairão do estoque e ficarão aguardando a baixa do responsável.`,
     '',
     '1️⃣ ✅ Confirmar',
     '2️⃣ ↩️ Voltar',
@@ -74,7 +77,10 @@ export function formatPendingSaleList(pendingSales: PendingSaleWithDetails[]): s
   return lines.join('\n');
 }
 
-export function formatPendingStatusQuestion(pendingSale: PendingSaleWithDetails): string {
+export function formatPendingStatusQuestion(
+  pendingSale: PendingSaleWithDetails,
+  boss?: { canCloseWithoutSale: boolean }
+): string {
   return [
     '💵 *SITUAÇÃO DA PENDÊNCIA*',
     '',
@@ -84,8 +90,10 @@ export function formatPendingStatusQuestion(pendingSale: PendingSaleWithDetails)
     '*O que aconteceu com esses produtos?*',
     '',
     '1️⃣ ✅ Foram vendidos',
-    '2️⃣ 📍 Ainda estão em Monteiro',
+    `2️⃣ 📍 Ainda estão com ${pendingSale.assignedTo.name}`,
     '3️⃣ ↩️ Voltaram para o estoque',
+    ...(boss ? ['4️⃣ 🚚 Foram para a outra loja'] : []),
+    ...(boss?.canCloseWithoutSale ? ['5️⃣ 🔧 Encerrar sem venda (uso próprio)'] : []),
     '0️⃣ ❌ Cancelar',
   ].join('\n');
 }
@@ -94,7 +102,7 @@ export function formatPendingKeptOpen(pendingSale: PendingSaleWithDetails): stri
   return [
     '📍 *PENDÊNCIA MANTIDA*',
     '',
-    `${formatPendingItemSummary(pendingSale)} ainda está em Monteiro.`,
+    `${formatPendingItemSummary(pendingSale)} ainda está com ${pendingSale.assignedTo.name}.`,
     'O estoque permanece reservado e os lembretes continuarão normalmente.',
   ].join('\n');
 }
@@ -115,7 +123,7 @@ export function formatPendingReturned(result: ReturnedPendingSale): string {
   ].join('\n');
 }
 
-export function formatPendingReminder(pendingSales: PendingSaleWithDetails[]): string {
+export function formatPendingReminder(pendingSales: PendingSaleWithDetails[], now = new Date()): string {
   const assignees = uniqueAssignees(pendingSales);
   return [
     '⏳ *LEMBRETE DE PENDÊNCIAS*',
@@ -124,7 +132,7 @@ export function formatPendingReminder(pendingSales: PendingSaleWithDetails[]): s
     '',
     `Existem *${pendingSales.length} ${pendingSales.length === 1 ? 'venda em aberto' : 'vendas em aberto'}* aguardando confirmação.`,
     ...pendingSales.map((pendingSale, index) =>
-      `${formatOptionNumber(index + 1)} *${pendingSale.assignedTo.name}* — ${formatPendingItemSummary(pendingSale)}`
+      `${formatOptionNumber(index + 1)} *${pendingSale.assignedTo.name}* — ${formatPendingItemSummary(pendingSale)} (${formatDaysOpen(pendingSale.createdAt, now)})`
     ),
     '',
     'Para informar se vendeu ou devolveu, digite: *pendente*',
@@ -159,6 +167,138 @@ export function formatPrivatePendingReminder(
     }),
     `Digite *pendente* no grupo *${groupName}*, selecione o produto e informe a situação.`,
   ].join('\n\n');
+}
+
+function formatDaysOpen(createdAt: Date, now = new Date()): string {
+  const days = calendarDaysBetween(createdAt, now);
+  return days <= 0 ? 'hoje' : days === 1 ? 'há 1 dia' : `há ${days} dias`;
+}
+
+function formatBossItems(pendingSale: PendingSaleWithDetails, numbered = false): string[] {
+  return pendingSale.items.map((item, index) =>
+    `${numbered ? `${index + 1}. ` : ''}${getProductIcon(item.product.category)} *${item.quantity}x ${item.reference} — ${item.description}*`
+  );
+}
+
+/** Short on purpose: one reservation, four answers and how many are left. */
+export function formatBossPendingQuestion(pendingSale: PendingSaleWithDetails, others = 0): string {
+  const one = pendingSale.items.reduce((sum, item) => sum + item.quantity, 0) === 1;
+  return [
+    `📋 *BAIXA* | 🏢 ${env.branchName}`,
+    '',
+    ...formatBossItems(pendingSale),
+    `💰 ${formatCurrency(Number(pendingSale.totalValue))} | 📅 ${privateReminderDate.format(pendingSale.createdAt)} (${formatDaysOpen(pendingSale.createdAt)})`,
+    '',
+    one ? '*Para onde foi?*' : '*Para onde foram?*',
+    '1️⃣ Vendi',
+    '2️⃣ Outra loja',
+    '3️⃣ Devolvi',
+    one ? '4️⃣ Ainda está comigo' : '4️⃣ Ainda estão comigo',
+    ...(others > 0 ? ['0️⃣ Escolher outro pneu'] : []),
+    '',
+    '👉 Responda só o número.',
+  ].join('\n');
+}
+
+/** With more than one reservation the boss picks which one to close, in any order. */
+export function formatBossPendingList(pendingSales: PendingSaleWithDetails[]): string {
+  return [
+    `📋 *BAIXA* | 🏢 ${env.branchName}`,
+    `Faltam *${pendingSales.length}*. Qual você quer resolver agora?`,
+    '',
+    ...pendingSales.flatMap((sale, index) => {
+      const [first, ...rest] = sale.items;
+      return [
+        `${formatOptionNumber(index + 1)} *${first!.quantity}x ${first!.reference}* — ${first!.description}${rest.length ? ` *+ ${rest.length}*` : ''}`,
+        `💰 ${formatCurrency(Number(sale.totalValue))} | 📅 ${privateReminderDate.format(sale.createdAt)} (${formatDaysOpen(sale.createdAt)})`,
+        '',
+      ];
+    }),
+    '👉 Responda só o número. O que ainda não der, deixe para depois.',
+  ].join('\n');
+}
+
+export function formatBossDone(pendingSale: PendingSaleWithDetails, action: 'transferred' | 'returned'): string {
+  return [
+    action === 'returned' ? '✅ *DE VOLTA AO ESTOQUE*' : '✅ *BAIXA FEITA: OUTRA LOJA*',
+    ...formatBossItems(pendingSale),
+    ...(action === 'transferred' ? ['⚠️ Falta dar a *entrada* no sistema da outra loja.'] : []),
+  ].join('\n');
+}
+
+export function formatBossPendingQueued(pendingSale: PendingSaleWithDetails): string {
+  return [
+    '📋 *NOVA PENDÊNCIA NO SEU NOME*',
+    '',
+    ...formatBossItems(pendingSale),
+    '',
+    'Pode terminar a baixa que está fazendo. Depois eu pergunto desta.',
+  ].join('\n');
+}
+
+const BOSS_ACTION: Record<BossPendingAction, string> = {
+  sold: 'vendeu', transferred: 'levou para a outra loja', returned: 'devolveu',
+};
+
+export function formatBossPartQuestion(pendingSale: PendingSaleWithDetails, action: BossPendingAction): string {
+  return [
+    `❓ *VOCÊ ${BOSS_ACTION[action].toUpperCase()} TUDO?*`,
+    '',
+    ...formatBossItems(pendingSale),
+    '',
+    '1️⃣ Sim, tudo',
+    '2️⃣ Não, só uma parte',
+  ].join('\n');
+}
+
+export function formatBossQuantityQuestion(pendingSale: PendingSaleWithDetails, action: BossPendingAction): string {
+  const single = pendingSale.items.length === 1 ? pendingSale.items[0] : undefined;
+  return [
+    `🔢 *QUANTOS VOCÊ ${BOSS_ACTION[action].toUpperCase()}?*`,
+    '',
+    ...formatBossItems(pendingSale, !single),
+    '',
+    ...(single
+      ? [`Digite só a quantidade, de *1* a *${single.quantity}*.`, `Ex.: *${single.quantity}* = todos`]
+      : ['Digite o número do item e a quantidade.', 'Ex.: *1 2* = 2 unidades do item 1']),
+    '',
+    'O que sobrar eu pergunto em seguida. ↩️ Voltar: *0*',
+  ].join('\n');
+}
+
+export function formatBossHint(question: string): string {
+  return `🤔 *Não entendi. Nada foi mudado.*\n\n${question}`;
+}
+
+export function formatStillWithBoss(pendingSale: PendingSaleWithDetails): string {
+  return [
+    '👍 *CERTO, AINDA ESTÁ COM VOCÊ*',
+    '',
+    ...formatBossItems(pendingSale),
+    '',
+    'Amanhã eu não pergunto. Se resolver antes, digite *pendente*.',
+  ].join('\n');
+}
+
+export function formatPendingTransferred(pendingSale: PendingSaleWithDetails): string {
+  return [
+    '🚚 *PRODUTOS LEVADOS PARA A OUTRA LOJA*',
+    '',
+    ...formatBossItems(pendingSale),
+    '',
+    `Já saíram do estoque de ${env.branchName}.`,
+    '⚠️ Falta dar a *entrada* no sistema da outra loja.',
+  ].join('\n');
+}
+
+export function formatPendingClosedWithoutSale(pendingSale: PendingSaleWithDetails): string {
+  return [
+    '🔧 *PENDÊNCIA ENCERRADA SEM VENDA*',
+    '',
+    ...formatBossItems(pendingSale),
+    '',
+    'Uso próprio. Não entrou nas vendas e não voltou para o estoque.',
+  ].join('\n');
 }
 
 function formatPendingItems(pendingSale: PendingSaleWithDetails, showStock: boolean): string[] {

@@ -42,6 +42,7 @@ data/daily-report-state.json
 data/daily-tips-state.json*
 data/stock-report-state.json*
 data/stock-list-state.json*
+data/boss-pending-state.json*
 data/monthly-report-state.json
 data/commission-employee-deliveries/
 data/startup-recovery-state.json
