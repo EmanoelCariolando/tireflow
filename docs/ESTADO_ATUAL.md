@@ -36,6 +36,16 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / barra e resumo da atualização no painel / 24/12/2026
+Branch: master sobre b767cea; commit e push autorizados pelo usuário em 24/12/2026
+Testes: typecheck código 0; suíte completa 808/808; barra, conclusão e erro vistos no navegador (dados falsos)
+Feito: etapas (applyUpdate.onStage), lista de mudanças (updates.readChanges), progresso em
+  /api/status, barra, resultado e aviso do que reiniciar. Guia: docs/CONTROL.md
+Limite: a atualização que INSTALA esta versão ainda roda no painel antigo, sem barra; a barra vale
+  da atualização seguinte em diante. O painel ainda precisa ser reaberto à mão
+```
+
+```text
 Agente / tarefa / data: Claude Code / baixa do patrão no privado / 23/12/2026
 Branch: master sobre fb89cde; commit e push autorizados pelo usuário em 24/12/2026
 Feito: bossPendingService, bossPendingCommand, calendarDays; ajustes em venda, pendência, lembretes,
@@ -43,8 +53,8 @@ Feito: bossPendingService, bossPendingCommand, calendarDays; ajustes em venda, p
 Testes: typecheck código 0; suíte completa 808/808 (92 arquivos, em duas metades paralelas)
 Não importar src/control/stockTask.ts em teste: é um worker e fica esperando stdin; use stockCatalog.ts
 Não executado: WhatsApp real, bancos das lojas
-Congo (24/12): em 95f74e8, banco em dia (13 migrações, faltará a 20261205), serviço TireFlowCongo ligado;
-  atualizar pelo painel, em hora calma, e testar a baixa com um pneu só
+Congo (24/12): atualizado pelo painel para b767cea, sem marcador pendente; serviço TireFlowCongo ficou
+  parado, causa não apurada. Ligar, conferir o WhatsApp e testar a baixa com um pneu só
 A conferir na loja: BOSS_PRIVATE_NUMBER preenchido; dono em OWNER_PHONE ou como ADMIN
 Pendente (anterior): venda de pendência aberta ANTES da contagem e concluída depois ainda conta como
   saída posterior em stockCatalog.readCatalog; a tela pede decisão nesses casos

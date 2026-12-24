@@ -26,6 +26,7 @@ a { color: inherit; text-decoration: none; }
 button:focus-visible, a:focus-visible, input:focus-visible, .log-output:focus-visible { outline: 2px solid #7ac7ff; outline-offset: 3px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 [hidden] { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
 .icon { width: 22px; height: 22px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon.filled { fill: currentColor; stroke-width: 1; }
@@ -168,7 +169,31 @@ main { margin-left: 240px; padding: 26px 28px 0; }
 .version-pills > span.has-update { border-color: #2c6a4c; background: #13251d; color: #9fe0bf; }
 .version-arrow { color: var(--faint); }
 .update-meta { grid-column: 1 / -1; display: flex; gap: 6px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
-.update-card .footnote { grid-column: 1 / -1; }
+.update-card .footnote, .update-progress, .update-changes { grid-column: 1 / -1; }
+.update-progress { padding: 16px; border: 1px solid #335a7e; border-radius: 8px; background: #162b40; }
+.update-progress[data-state="done"] { border-color: #2c6a4c; background: #13251d; }
+.update-progress[data-state="failed"] { border-color: #7a3844; background: #2c1a20; }
+.update-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: 15px; }
+#update-progress-time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#update-progress-bar { appearance: none; display: block; width: 100%; height: 10px; margin: 12px 0; overflow: hidden; border: 0; border-radius: 5px; background: #0f161d; }
+#update-progress-bar::-webkit-progress-bar { background: #0f161d; }
+#update-progress-bar::-webkit-progress-value { border-radius: 5px; background: var(--blue); transition: width .3s ease-out; }
+#update-progress-bar::-moz-progress-bar { background: var(--blue); }
+[data-state="done"] #update-progress-bar::-webkit-progress-value { background: var(--green); }
+[data-state="failed"] #update-progress-bar::-webkit-progress-value { background: var(--red); }
+#update-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 13px; }
+#update-stages li { color: var(--muted); }
+#update-stages li::before { content: "○"; display: inline-block; width: 20px; }
+#update-stages .done { color: #9fe0bf; }
+#update-stages .done::before { content: "✓"; }
+#update-stages .running { color: var(--text); font-weight: 600; }
+#update-stages .running::before { content: "●"; color: var(--blue); }
+#update-stages .failed { color: #ffb4c0; font-weight: 600; }
+#update-stages .failed::before { content: "✕"; }
+#update-progress-note { overflow-wrap: anywhere; color: var(--text); }
+#update-restart, #update-changes-list { display: grid; gap: 6px; margin: 10px 0 0; padding-left: 20px; color: #c3d0dd; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.update-changes summary { width: fit-content; cursor: pointer; font-size: 14px; font-weight: 600; }
+.update-changes summary:focus-visible { outline: 2px solid #7ac7ff; outline-offset: 3px; }
 
 .backup-card { grid-area: backups; align-self: stretch; }
 .backup-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 12px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
@@ -294,5 +319,6 @@ dialog p { margin-bottom: 24px; color: #c3d0dd; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  #update-progress-bar::-webkit-progress-value { transition: none; }
 }
 .pairing-card[data-state="connected"] .pairing-frame, .pairing-card[data-state="connected"] #pairing-instructions { display: none; }

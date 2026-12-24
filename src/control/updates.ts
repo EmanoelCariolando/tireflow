@@ -2,13 +2,23 @@ import type { CommandRunner } from './operations.js';
 import { runCommand } from './operations.js';
 import { ControlError } from './server.js';
 
-export interface UpdateStatus { current: string; latest: string; branch: string; available: boolean; latestSubject?: string | null }
+export interface UpdateStatus { current: string; latest: string; branch: string; available: boolean; latestSubject?: string | null; changes?: string[] }
+
+const cleanSubject = (subject: string) => subject.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 160);
+
+/** Titles of what an update brings, newest first. */
+async function readChanges(root: string, from: string, to: string, run: CommandRunner): Promise<string[]> {
+  try {
+    const log = await run('git', ['-C', root, 'log', '--no-show-signature', '--no-merges', '--max-count=30', '--format=%s', `${from}..${to}`, '--'], 5000);
+    return log.split('\n').map(cleanSubject).filter(Boolean);
+  } catch { return []; }
+}
 
 export async function readCommitSubject(root: string, commit: string, run: CommandRunner = runCommand): Promise<string | null> {
   if (!/^[a-f0-9]{40}$/.test(commit)) return null;
   try {
     const subject = await run('git', ['-C', root, 'show', '--no-show-signature', '--no-notes', '-s', '--format=%s', commit, '--'], 5000);
-    return subject.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 160) || null;
+    return cleanSubject(subject) || null;
   } catch { return null; }
 }
 
@@ -55,5 +65,6 @@ export async function previewUpdate(root: string, branch: string | null, run: Co
       latestSubject = await readCommitSubject(root, update.latest, run);
     } catch { /* The verified hash remains available if the title cannot be read. */ }
   }
-  return { ...update, latestSubject };
+  const changes = update.available ? await readChanges(root, update.current, update.latest, run) : [];
+  return { ...update, latestSubject, ...(changes.length ? { changes } : {}) };
 }

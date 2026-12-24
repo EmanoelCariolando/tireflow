@@ -4,14 +4,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { applyInstallationUpdate, hasIncompleteUpdate, readLastAppliedUpdate } from '../src/control/applyUpdate.js';
+import { applyInstallationUpdate, hasIncompleteUpdate, readLastAppliedUpdate, UPDATE_STAGES } from '../src/control/applyUpdate.js';
 import { createController } from '../src/control/app.js';
 import type { BackupStatus, CommandRunner, ServiceStatus } from '../src/control/operations.js';
 import { previewUpdate, resolveProductionBranch } from '../src/control/updates.js';
 
 const current = 'a'.repeat(40);
 const latest = 'b'.repeat(40);
-const approved = { current, latest, branch: 'master', available: true, latestSubject: 'Melhora a consulta de pneus' };
+const approved = { current, latest, branch: 'master', available: true, latestSubject: 'Melhora a consulta de pneus',
+  changes: ['Melhora a consulta de pneus', 'Corrige o relatório'] };
 const backup: BackupStatus = { verification: 'verified', createdAt: '2026-12-07T15:00:00Z', verifiedAt: '2026-12-07T15:00:01Z', photoFiles: 0 };
 
 async function installation(t: TestContext, options: {
@@ -24,6 +25,7 @@ async function installation(t: TestContext, options: {
   let state: ServiceStatus['state'] = options.offline ? 'offline' : 'online';
   let head = current;
   const calls: string[] = [];
+  const stages: number[] = [];
   const run: CommandRunner = async (file, args, _timeout, cwd) => {
     if (file !== 'git') {
       assert.equal(file, process.execPath);
@@ -61,6 +63,7 @@ async function installation(t: TestContext, options: {
   };
   const dependencies = {
     run,
+    onStage: (stage: number) => { stages.push(stage); },
     service: {
       status: async (): Promise<ServiceStatus> => ({ state, pid: state === 'online' ? 123 : null, uptimeSeconds: null, canControl: true }),
       control: async (action: 'start' | 'stop' | 'restart') => {
@@ -81,7 +84,7 @@ async function installation(t: TestContext, options: {
       return backup;
     },
   };
-  return { root, calls, dependencies, apply: () => applyInstallationUpdate(root, approved, dependencies) };
+  return { root, calls, stages, dependencies, apply: () => applyInstallationUpdate(root, approved, dependencies) };
 }
 
 test('the panel uses the configured branch or the default branch of the installation clone', async () => {
@@ -107,22 +110,28 @@ test('previews the subject of the exact remote commit and keeps the hash if the 
           assert.equal(args.at(-2), latest);
           if (!fetched || !availableAfterFetch) throw new Error('Commit object unavailable');
           return `${approved.latestSubject}\n`;
+        case 'log':
+          assert.ok(args.includes(`${current}..${latest}`));
+          if (!availableAfterFetch) throw new Error('Commit object unavailable');
+          return `${approved.changes.join('\n')}\n`;
         default: throw new Error(`Unexpected Git subcommand: ${args[2]}`);
       }
     });
     assert.equal(fetched, true);
-    assert.deepEqual(result, { ...approved, latestSubject: availableAfterFetch ? approved.latestSubject : null });
+    const { changes, ...withoutChanges } = approved;
+    assert.deepEqual(result, availableAfterFetch ? { ...withoutChanges, changes } : { ...withoutChanges, latestSubject: null });
   }
 });
 
 test('applies only the checked fast-forward after a verified backup and restores the initial service state', async (t) => {
   for (const offline of [false, true]) {
-    const { apply, calls, root, dependencies } = await installation(t, { offline });
+    const { apply, calls, stages, root, dependencies } = await installation(t, { offline });
     const { installedAt, startFailed } = await apply();
     assert.deepEqual(calls, ['fetch', ...(offline ? [] : ['stop']), 'backup', 'merge', 'ci', 'prisma:generate', 'build', 'prisma:migrate:deploy', 'check:runtime', ...(offline ? [] : ['start'])]);
+    assert.deepEqual(stages, UPDATE_STAGES.map((_, index) => index).slice(0, offline ? -1 : undefined));
     assert.equal((await dependencies.service.status()).state, offline ? 'offline' : 'online');
     assert.equal(await hasIncompleteUpdate(root), false);
-    assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt });
+    assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt, changes: approved.changes });
     assert.equal(startFailed, false);
   }
 });
@@ -208,33 +217,49 @@ test('a validated update remains installed when NSSM fails to restart the bot', 
   const result = await apply();
   assert.equal(result.startFailed, true);
   assert.equal(await hasIncompleteUpdate(root), false);
-  assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt: result.installedAt });
+  assert.deepEqual(await readLastAppliedUpdate(root), { commit: latest, subject: approved.latestSubject, installedAt: result.installedAt, changes: approved.changes });
   assert.equal((await dependencies.service.status()).state, 'offline');
 });
 
 test('requires a server-side preview and exposes the time of the last successful GitHub check', async () => {
   let installed = 0;
   let githubUnavailable = false;
+  let installFails = true;
   const controller = createController({
     service: { status: async () => ({ state: 'offline', pid: null, uptimeSeconds: null, canControl: true }), control: async () => ({ message: 'OK' }) },
     backup: async () => backup, update: async () => {
       if (githubUnavailable) throw new Error('Synthetic GitHub failure');
       return approved;
     },
-    applyUpdate: async (preview) => {
+    applyUpdate: async (preview, onStage) => {
       assert.deepEqual(preview, approved);
+      onStage(3);
+      const { updateProgress } = await controller.status();
+      assert.deepEqual([updateProgress?.state, updateProgress?.stage, updateProgress?.finishedAt], ['running', 3, null]);
+      if (installFails) throw new Error('Synthetic private detail');
       installed++;
       return { commit: latest, subject: approved.latestSubject, installedAt: backup.createdAt!, startFailed: false };
     },
     overview: async () => ({ version: null, whatsappConnected: null, uptimeSeconds: null, lastUpdate: null }),
   });
   assert.equal((await controller.status()).updateCheckedAt, null);
+  assert.equal((await controller.status()).updateProgress, null);
   await assert.rejects(controller.action('apply-update', latest), /Verifique/);
   assert.match((await controller.action('check-update')).message, /disponível/);
-  const checkedAt = (await controller.status()).updateCheckedAt;
+  let checkedAt = (await controller.status()).updateCheckedAt;
   assert.ok(checkedAt && Number.isFinite(Date.parse(checkedAt)));
   await assert.rejects(controller.action('apply-update', current), /Verifique/);
+  await assert.rejects(controller.action('apply-update', latest));
+  const failed = (await controller.status()).updateProgress;
+  assert.deepEqual([failed?.state, failed?.stage], ['failed', 3]);
+  assert.doesNotMatch(failed?.error ?? '', /private detail/);
+  installFails = false;
+  await controller.action('check-update');
+  checkedAt = (await controller.status()).updateCheckedAt;
   const { message, startFailed } = await controller.action('apply-update', latest);
+  const done = (await controller.status()).updateProgress;
+  assert.equal(done?.state, 'done');
+  assert.ok(done?.finishedAt);
   assert.match(message, /Atualização concluída.*instalado e validado — Melhora a consulta de pneus/);
   assert.equal(startFailed, false);
   assert.equal((await controller.status()).activities.at(-1)?.message, message);

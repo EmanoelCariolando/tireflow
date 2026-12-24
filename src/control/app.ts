@@ -1,4 +1,4 @@
-import { INCOMPLETE_UPDATE_MESSAGE, type InstalledUpdate, type LastAppliedUpdate } from './applyUpdate.js';
+import { INCOMPLETE_UPDATE_MESSAGE, UPDATE_STAGES, type InstalledUpdate, type LastAppliedUpdate } from './applyUpdate.js';
 import { ControlError, OperationGate, type Action, type StockApproval, type StockUpload } from './server.js';
 import type { BackupStatus, ServiceStatus } from './operations.js';
 import type { UpdateStatus } from './updates.js';
@@ -9,11 +9,13 @@ interface ControllerDependencies {
   service: { status(): Promise<ServiceStatus>; control(action: 'start' | 'stop' | 'restart'): Promise<{ message: string }> };
   backup(action: 'create' | 'inspect'): Promise<BackupStatus>;
   update(): Promise<UpdateStatus>;
-  applyUpdate?(approved: UpdateStatus): Promise<InstalledUpdate>;
+  applyUpdate?(approved: UpdateStatus, onStage: (stage: number) => void): Promise<InstalledUpdate>;
   hasIncompleteUpdate?(): Promise<boolean>;
   stockTask?: StockTask;
   overview(service: ServiceStatus): Promise<Overview>;
 }
+/** Kept in the panel, so reloading the page does not lose the progress or the result. */
+interface UpdateProgress { state: 'running' | 'done' | 'failed'; stages: readonly string[]; stage: number; startedAt: string; finishedAt: string | null; startFailed: boolean; error: string | null }
 const labels = { start: 'Iniciar serviço', stop: 'Parar serviço', restart: 'Reiniciar serviço', backup: 'Criar backup', 'check-update': 'Verificar atualização', 'apply-update': 'Aplicar atualização' };
 
 export function createController(dependencies: ControllerDependencies) {
@@ -22,6 +24,7 @@ export function createController(dependencies: ControllerDependencies) {
   let backup: BackupStatus | null = null;
   let update: UpdateStatus | null = null;
   let updateCheckedAt: string | null = null;
+  let updateProgress: UpdateProgress | null = null;
   let backupCheckedAt = 0;
   let stockRequest: StockTaskRequest | null = null;
   const record = (message: string, success: boolean) => {
@@ -66,7 +69,7 @@ export function createController(dependencies: ControllerDependencies) {
     },
     async status() {
       const service = await dependencies.service.status();
-      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update, updateCheckedAt,
+      return { service, ...await dependencies.overview(service), busy: gate.busy, backup, update, updateCheckedAt, updateProgress,
         updatePending: await dependencies.hasIncompleteUpdate?.() ?? false, activities: [...activities] };
     },
     async refreshBackup() {
@@ -102,8 +105,19 @@ export function createController(dependencies: ControllerDependencies) {
             }
             const approved = update;
             update = null;
-            const installed = await dependencies.applyUpdate(approved);
-            update = { ...approved, current: installed.commit, latestSubject: installed.subject, available: false };
+            const progress: UpdateProgress = { state: 'running', stages: UPDATE_STAGES, stage: 0, startedAt: new Date().toISOString(),
+              finishedAt: null, startFailed: false, error: null };
+            updateProgress = progress;
+            let installed: InstalledUpdate;
+            try { installed = await dependencies.applyUpdate(approved, stage => { progress.stage = stage; }); }
+            catch (error) {
+              progress.state = 'failed';
+              progress.error = error instanceof ControlError ? error.message : 'A atualização falhou. Confira os logs antes de tentar de novo.';
+              throw error;
+            } finally { progress.finishedAt = new Date().toISOString(); }
+            progress.state = 'done';
+            progress.startFailed = installed.startFailed;
+            update = { ...approved, current: installed.commit, latestSubject: installed.subject, available: false, changes: undefined };
             backupCheckedAt = 0;
             const subject = installed.subject ? ` — ${installed.subject}` : '';
             startFailed = installed.startFailed;

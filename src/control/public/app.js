@@ -11,6 +11,7 @@ let level = 'ALL';
 let pairingRevision = null;
 let pairingExpiresAt = 0;
 let pairingRefreshing = false;
+let changesShown = '';
 
 function clearPairing(state = 'unavailable', demo = false) {
   const canvas = byId('pairing-qr');
@@ -83,9 +84,50 @@ function health(tone, title, detail, canStart = false) {
   byId('health-detail').textContent = detail;
   target.querySelector('.health-action').hidden = !canStart;
 }
+const elapsed = (from, to) => { const seconds = Math.max(0, Math.floor((new Date(to) - new Date(from)) / 1000)); return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}min ${seconds % 60}s`; };
+function showUpdateProgress(data) {
+  const progress = data.updateProgress;
+  byId('update-progress').hidden = !progress;
+  if (progress) {
+    const { state, stages, stage } = progress;
+    const failed = state === 'failed';
+    const title = state === 'running' ? `Etapa ${stage + 1} de ${stages.length}: ${stages[stage]}`
+      : failed ? `A atualização parou em: ${stages[stage]}` : 'Atualização concluída';
+    // Rewriting the same text would make screen readers repeat it every poll.
+    if (byId('update-progress-title').textContent !== title) byId('update-progress-title').textContent = title;
+    byId('update-progress').dataset.state = state;
+    byId('update-progress-time').textContent = state === 'running' ? `Há ${elapsed(progress.startedAt, Date.now())}` : `Levou ${elapsed(progress.startedAt, progress.finishedAt)}`;
+    byId('update-progress-bar').max = stages.length;
+    byId('update-progress-bar').value = state === 'done' ? stages.length : stage + (failed ? 0 : .5);
+    byId('update-stages').replaceChildren(...stages.map((label, index) => {
+      const item = document.createElement('li');
+      const status = state === 'done' || index < stage ? 'done' : index > stage ? 'waiting' : failed ? 'failed' : 'running';
+      item.className = status;
+      item.textContent = label;
+      const spoken = document.createElement('span'); spoken.className = 'visually-hidden';
+      spoken.textContent = { done: ' (feito)', waiting: ' (falta)', failed: ' (falhou)', running: ' (em andamento)' }[status];
+      item.append(spoken);
+      return item;
+    }));
+    byId('update-progress-note').textContent = state === 'running' ? 'Não feche o painel nem desligue o computador. Pode levar alguns minutos.'
+      : failed ? progress.error : `Versão ${data.currentCommit?.slice(0, 10) || 'nova'} instalada e conferida. O que precisa reiniciar:`;
+    byId('update-restart').hidden = state !== 'done';
+    byId('update-restart-bot').textContent = progress.startFailed ? 'não ligou sozinho. Clique em Iniciar e confira os logs.'
+      : data.service.state === 'online' ? 'não precisa, o painel já ligou.' : 'está parado. Se ele deve atender, clique em Iniciar.';
+  }
+  const upcoming = data.update?.available;
+  const changes = (upcoming ? data.update.changes : progress?.state === 'running' ? null : data.lastUpdate?.changes) || [];
+  byId('update-changes').hidden = !changes.length;
+  byId('update-changes-title').textContent = `${upcoming ? 'O que vai mudar' : 'O que mudou na última atualização'} (${changes.length})`;
+  byId('update-changes-list').replaceChildren(...changes.map(change => { const item = document.createElement('li'); item.textContent = change; return item; }));
+  // Open once per list; afterwards the person decides.
+  const key = changes.length ? `${upcoming}:${changes.join()}` : '';
+  if (key !== changesShown) { changesShown = key; byId('update-changes').open = upcoming || progress?.state === 'done'; }
+}
 function showHealth(data) {
   const state = data.service.state;
   const whatsapp = data.whatsappConnected;
+  if (data.updateProgress?.state === 'running') return health('warning', 'Atualizando o TireFlow', 'O bot fica parado durante a atualização e volta no final. Acompanhe a barra em Atualizações.');
   if (data.updatePending) return health('error', 'Atualização interrompida', data.updateBlocked || 'Confira o backup e recupere a instalação antes de iniciar o bot.');
   if (state === 'error') return health('error', 'O bot precisa de atenção', data.service.message || 'Confira os logs abaixo para ver o erro.');
   if (state === 'offline') return health('error', 'O bot está parado', 'Os clientes não recebem respostas no WhatsApp até o bot ser iniciado.', data.service.canControl);
@@ -124,6 +166,8 @@ function showStatus(data) {
   document.title = `${unit} · TireFlow`;
   if (localMode) document.querySelector('#system .section-heading p').textContent = 'Inicie, pare e reinicie o bot real neste PC.';
   showHealth(data);
+  showUpdateProgress(data);
+  const updating = data.updateProgress?.state === 'running';
   const labels = { online: ['Online', 'success'], offline: ['Offline', 'neutral'], starting: ['Iniciando', 'warning'], stopping: ['Parando', 'warning'], error: ['Erro', 'error'], unavailable: [unavailable, 'neutral'] };
   badge('service-badge', ...(labels[data.service.state] || labels.unavailable));
   byId('service-description').textContent = data.service.message || ({ online: 'Processo do bot ativo no serviço Windows.', offline: 'Serviço parado. O painel continua disponível.', starting: 'Aguardando o processo do bot iniciar.', stopping: 'Aguardando o encerramento do processo.', error: 'O serviço requer atenção. Confira os logs.' }[data.service.state] || unavailable);
@@ -146,6 +190,7 @@ function showStatus(data) {
   byId('last-update-commit').textContent = lastCommit
     ? `${lastCommit.slice(0, 10)}${lastSubject ? ` — ${lastSubject}` : ''}`
     : 'Commit não disponível';
+  byId('update-blocked').hidden = updating;
   byId('update-blocked').textContent = data.updateBlocked || (data.update?.available
     ? 'O painel cria um backup verificado e instala o commit após sua confirmação.'
     : 'Consulte o GitHub para habilitar a instalação de um novo commit.');
@@ -155,8 +200,8 @@ function showStatus(data) {
       ? data.update.latestSubject || 'Novo commit disponível na branch de produção.'
       : 'A instalação corresponde à branch de produção.';
   } else {
-    byId('available-version').textContent = 'Não verificada';
-    byId('update-description').textContent = 'Verifique a branch de produção no GitHub.';
+    byId('available-version').textContent = updating ? 'Instalando' : 'Não verificada';
+    byId('update-description').textContent = updating ? 'Instalando a versão nova.' : 'Verifique a branch de produção no GitHub.';
   }
   const busy = { start: 'Iniciando o serviço…', stop: 'Parando o serviço…', restart: 'Reiniciando o serviço…', backup: 'Criando e verificando o backup…', 'verify-backup': 'Conferindo o último backup…', 'check-update': 'Consultando a branch de produção…', 'apply-update': 'Criando backup e instalando a atualização…', 'stock-preview': 'Lendo o PDF do estoque…', 'stock-apply': 'Atualizando o estoque…' };
   byId('control-hint').textContent = data.busy ? busy[data.busy] : data.service.canControl ? 'Comandos disponíveis para a instalação validada.' : 'Controles exigem configuração válida e permissões administrativas.';
@@ -200,7 +245,7 @@ async function confirmAction(action, expectedCommit, subject) {
   const updating = action === 'apply-update';
   byId('dialog-title').textContent = updating ? 'Fazer backup e atualizar o TireFlow?' : action === 'stop' ? 'Parar o TireFlow?' : 'Reiniciar o TireFlow?';
   byId('dialog-description').textContent = updating
-    ? `Commit ${expectedCommit.slice(0, 10)}${subject ? ` — ${subject}` : ''}. A instalação começa após o backup e pode interromper o atendimento pelo WhatsApp.`
+    ? `Commit ${expectedCommit.slice(0, 10)}${subject ? ` — ${subject}` : ''}. O bot fica parado por alguns minutos. O painel faz o backup antes e mostra cada etapa.`
     : action === 'stop' ? 'O bot ficará indisponível até ser iniciado novamente. O painel continuará acessível.' : 'O atendimento pelo WhatsApp será interrompido durante o reinício. Aguarde a confirmação da conexão antes de retomar.';
   dialog.returnValue = '';
   return new Promise(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true }); dialog.showModal(); });
@@ -212,7 +257,11 @@ for (const button of document.querySelectorAll('[data-action]')) button.addEvent
   if (action === 'apply-update' && !expectedCommit) return;
   if (['stop', 'restart', 'apply-update'].includes(action) && !await confirmAction(action, expectedCommit, snapshot?.update?.latestSubject)) return;
   submitting = true; updateButtons();
-  notice('Operação em andamento. Aguarde o resultado.');
+  notice(action === 'apply-update' ? 'Atualizando. Acompanhe as etapas em Atualizações do GitHub.' : 'Operação em andamento. Aguarde o resultado.');
+  if (action === 'apply-update') {
+    byId('updates').scrollIntoView({ block: 'start' });
+    setTimeout(() => { void refresh(); }, 1000);
+  }
   try {
     if (!token) token = (await api('session')).token;
     const result = await api(action, { method: 'POST', headers: { 'content-type': 'application/json', 'x-control-token': token }, body: JSON.stringify({ confirmed: true, expectedCommit }) });

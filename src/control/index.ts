@@ -46,14 +46,14 @@ async function main(): Promise<void> {
       if (localMode) throw new ControlError('Atualizações estão desativadas no modo local do painel.');
       return previewUpdate(PROJECT_ROOT, productionBranch);
     },
-    applyUpdate: localMode ? undefined : async approved => {
+    applyUpdate: localMode ? undefined : async (approved, onStage) => {
       const result = await applyInstallationUpdate(PROJECT_ROOT, approved, {
-        service, createBackup: () => backupOperation(PROJECT_ROOT, 'create'),
+        service, onStage, createBackup: () => backupOperation(PROJECT_ROOT, 'create'),
       });
-      const { commit, subject, installedAt } = result;
+      const { commit, subject, installedAt, changes } = result;
       currentCommit = commit;
       currentSubject = subject;
-      lastUpdate = { commit, subject, installedAt };
+      lastUpdate = { commit, subject, installedAt, changes };
       metadata = await readMetadata().catch(() => metadata);
       return result;
     },

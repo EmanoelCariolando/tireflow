@@ -105,6 +105,18 @@
         <div class="update-main"><svg class="icon update-icon" aria-hidden="true"><use href="#icon-cloud"/></svg><div><h2 id="update-heading">Atualizações do GitHub</h2><p id="update-description">Verifique manualmente a branch de produção configurada.</p><div class="version-pills"><span>Atual: <strong id="installed-version">Não disponível</strong></span><span class="version-arrow" aria-hidden="true">→</span><span class="available-pill">Disponível: <strong id="available-version">Não verificada</strong></span></div></div></div>
         <button class="button primary update-button" data-action="apply-update" disabled><svg class="icon" aria-hidden="true"><use href="#icon-cloud"/></svg> Fazer backup e atualizar</button>
         <div class="update-meta"><span id="production-branch">Branch não configurada</span><span id="update-checked-at">GitHub ainda não consultado nesta sessão.</span></div>
+        <div id="update-progress" class="update-progress" hidden>
+          <div class="update-progress-heading"><strong id="update-progress-title" role="status"></strong><span id="update-progress-time"></span></div>
+          <progress id="update-progress-bar" max="8" value="0" aria-labelledby="update-progress-title"></progress>
+          <ol id="update-stages"></ol>
+          <p id="update-progress-note"></p>
+          <ul id="update-restart" hidden>
+            <li><strong>Computador:</strong> não precisa reiniciar.</li>
+            <li><strong>Bot:</strong> <span id="update-restart-bot"></span></li>
+            <li><strong>Painel:</strong> precisa fechar e abrir de novo. Se ele abriu por uma janela de comandos, aperte Ctrl + C nela e rode <code>npm.cmd run control</code>. Se ele liga com o Windows, saia da sua conta do Windows e entre de novo.</li>
+          </ul>
+        </div>
+        <details id="update-changes" class="update-changes" hidden><summary id="update-changes-title"></summary><ul id="update-changes-list"></ul></details>
         <p id="update-blocked" class="footnote">Consulte o GitHub para habilitar a instalação de um novo commit.</p>
       </section>
 

@@ -174,6 +174,11 @@ na própria pasta, com o serviço NSSM, branch e origem Git daquela instalação
 3. O painel para o bot se estiver online e cria um backup verificado do banco e das fotos.
    Depois aplica o commit, instala as dependências pelo lockfile, gera o Prisma Client,
    compila, migra e valida a instalação. Se o bot já estava parado, permanece parado.
+   A área **Atualizações** mostra a barra com as oito etapas (`UPDATE_STAGES`), o tempo e,
+   no fim, o que precisa ou não reiniciar. O progresso fica no processo do painel: recarregar
+   a página não o perde. Antes de instalar aparece **O que vai mudar** e depois **O que mudou
+   na última atualização**, com os títulos dos commits; por isso escreva títulos que o dono
+   entenda. A lista fica em `data/control-update-completed.json`.
 4. Após a conclusão, confira o estado do bot e a conexão com o WhatsApp. Reinicie o
    processo do painel para carregar eventuais mudanças nos controles e na interface.
 

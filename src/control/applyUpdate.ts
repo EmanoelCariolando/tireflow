@@ -17,7 +17,11 @@ export async function hasIncompleteUpdate(root: string): Promise<boolean> {
   }
 }
 
-export interface LastAppliedUpdate { installedAt: string; commit: string | null; subject: string | null }
+export interface LastAppliedUpdate { installedAt: string; commit: string | null; subject: string | null; changes?: string[] }
+
+/** What the panel shows while updating, in order. */
+export const UPDATE_STAGES = ['Parar o bot', 'Fazer e conferir o backup', 'Baixar a versão nova', 'Instalar os componentes',
+  'Preparar o sistema', 'Atualizar o banco de dados', 'Conferir a instalação', 'Ligar o bot'] as const;
 
 export async function readLastAppliedUpdate(root: string): Promise<LastAppliedUpdate | null> {
   try {
@@ -26,13 +30,16 @@ export async function readLastAppliedUpdate(root: string): Promise<LastAppliedUp
     const commit = typeof state.commit === 'string' && /^[a-f0-9]{40}$/.test(state.commit) ? state.commit : null;
     const subject = typeof state.subject === 'string' && state.subject ? state.subject
       : commit ? await readCommitSubject(root, commit) : null;
-    return { installedAt: state.installedAt, commit, subject };
+    const changes = Array.isArray(state.changes) ? state.changes.filter(change => typeof change === 'string').slice(0, 30) : [];
+    return { installedAt: state.installedAt, commit, subject, ...(changes.length ? { changes } : {}) };
   } catch { return null; }
 }
 
 interface UpdateDependencies {
   service: Pick<ServiceController, 'status' | 'control'>;
   createBackup: () => Promise<BackupStatus>;
+  /** Position in UPDATE_STAGES. */
+  onStage?: (stage: number) => void;
   run?: CommandRunner;
 }
 
@@ -40,7 +47,7 @@ export interface InstalledUpdate extends LastAppliedUpdate { commit: string; sta
 
 export async function applyInstallationUpdate(root: string, approved: UpdateStatus, dependencies: UpdateDependencies): Promise<InstalledUpdate> {
   if (await hasIncompleteUpdate(root)) throw new ControlError(INCOMPLETE_UPDATE_MESSAGE);
-  const { service, createBackup, run = runCommand } = dependencies;
+  const { service, createBackup, onStage, run = runCommand } = dependencies;
   const git = (...args: string[]) => run('git', ['-C', root, ...args], 30_000);
   const npmEntry = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   const npm = (...args: string[]) => run(process.execPath, [npmEntry, '--prefix', root, ...args], 0, root);
@@ -86,11 +93,13 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
   }
 
   let updating = false;
-  let step = 'parar o serviço';
+  let step = '';
+  const begin = (stage: number, description: string) => { step = description; onStage?.(stage); };
   let installed: Omit<InstalledUpdate, 'startFailed'>;
   try {
+    begin(0, 'parar o serviço');
     if (wasOnline) await service.control('stop');
-    step = 'criar e verificar o backup';
+    begin(1, 'criar e verificar o backup');
     const backup = await createBackup();
     if (backup.verification !== 'verified') throw new Error('Backup was not verified.');
     await writeFile(`${marker}.tmp`, JSON.stringify({ ...attempt, backupCreatedAt: backup.createdAt }), 'utf8');
@@ -102,7 +111,7 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
       (await git('rev-parse', '--verify', 'HEAD')).trim() !== fresh.current ||
       (await service.status()).state !== 'offline') throw new Error('Installation state changed.');
 
-    step = 'aplicar o commit aprovado';
+    begin(2, 'aplicar o commit aprovado');
     updating = true;
     try { await git('merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', fresh.latest); }
     catch (error) {
@@ -112,19 +121,20 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
       throw error;
     }
     if ((await git('rev-parse', '--verify', 'HEAD')).trim() !== fresh.latest) throw new Error('Unexpected installed commit.');
-    step = 'instalar as dependências';
+    begin(3, 'instalar as dependências');
     await npm('ci', '--include=dev', '--no-audit', '--no-fund');
-    step = 'gerar o cliente do banco';
+    begin(4, 'gerar o cliente do banco');
     await npm('run', 'prisma:generate');
     step = 'compilar a nova versão';
     await npm('run', 'build');
-    step = 'migrar o banco de dados';
+    begin(5, 'migrar o banco de dados');
     await npm('run', 'prisma:migrate:deploy');
-    step = 'validar a instalação atualizada';
+    begin(6, 'validar a instalação atualizada');
     await npm('run', 'check:runtime');
 
     step = 'registrar a conclusão';
-    installed = { commit: fresh.latest, installedAt: new Date().toISOString(), subject: await readCommitSubject(root, fresh.latest, run) };
+    installed = { commit: fresh.latest, installedAt: new Date().toISOString(), subject: await readCommitSubject(root, fresh.latest, run),
+      ...(approved.changes?.length ? { changes: approved.changes } : {}) };
     const completed = completedPath(root);
     await writeFile(`${completed}.tmp`, JSON.stringify({ ...installed, backupCreatedAt: backup.createdAt }), 'utf8');
     await rename(`${completed}.tmp`, completed);
@@ -153,6 +163,7 @@ export async function applyInstallationUpdate(root: string, approved: UpdateStat
 
   // Only the validated installation may start once the durable guard is gone.
   if (wasOnline) {
+    onStage?.(7);
     try { await service.control('start'); }
     catch { return { ...installed, startFailed: true }; }
   }
