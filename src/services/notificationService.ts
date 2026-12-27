@@ -8,6 +8,11 @@ let privateSendQueue: Promise<void> = Promise.resolve();
 const PRIVATE_SEND_ATTEMPTS = 2;
 const PRIVATE_OPERATION_TIMEOUT_MS = 20_000;
 
+export interface CaptionedMedia {
+  media: MessageMedia;
+  caption: string;
+}
+
 export class NotificationTimeoutError extends Error {}
 
 function withTimeout<T>(operation: Promise<T>, milliseconds = PRIVATE_OPERATION_TIMEOUT_MS): Promise<T> {
@@ -159,14 +164,15 @@ export async function sendRequiredBossTextNotification(text: string): Promise<vo
   await sendPrivateOwnerTextMessage(bossChatId, text, 'monthly boss report');
 }
 
-export async function sendRequiredBossMediaNotification(media: MessageMedia): Promise<void> {
+export async function sendRequiredBossMediaNotification(media: MessageMedia, caption?: string): Promise<void> {
   const bossChatId = await getBossChatId();
 
   if (!bossChatId) {
     throw new Error('BOSS_PRIVATE_NUMBER não pôde ser localizado no WhatsApp.');
   }
 
-  await sendPrivateMessage(bossChatId, media, 'monthly boss PDF');
+  const content = caption ? { media, caption: formatPrivateOwnerNotification(caption) } : media;
+  await sendPrivateMessage(bossChatId, content, 'monthly boss PDF');
 }
 
 export async function sendBossMediaNotification(media: MessageMedia): Promise<void> {
@@ -293,7 +299,7 @@ async function sendPrivateOwnerTextMessage(
 
 async function sendPrivateMessage(
   chatId: string,
-  content: string | MessageMedia,
+  content: string | MessageMedia | CaptionedMedia,
   label: string
 ): Promise<void> {
   await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, () => content, label));
@@ -301,7 +307,7 @@ async function sendPrivateMessage(
 
 export async function sendEmployeeNotification(
   chatId: string,
-  prepare: () => Promise<string | null>
+  prepare: () => Promise<string | CaptionedMedia | null>
 ): Promise<void> {
   if (!isIndividualChatId(chatId)) throw new Error('Invalid employee WhatsApp identifier.');
   await enqueuePrivateSend(() => sendPrivateMessageWithRetry(chatId, prepare, 'employee notification', true));
@@ -315,7 +321,7 @@ function enqueuePrivateSend(send: () => Promise<void>): Promise<void> {
 
 async function sendPrivateMessageWithRetry(
   chatId: string,
-  prepare: () => string | MessageMedia | null | Promise<string | null>,
+  prepare: () => string | MessageMedia | CaptionedMedia | null | Promise<string | CaptionedMedia | null>,
   label: string,
   employeeNotification = false
 ): Promise<void> {
@@ -324,7 +330,9 @@ async function sendPrivateMessageWithRetry(
     const content = await prepare();
     if (content === null) return;
     try {
-      const sent = await withTimeout(whatsappClient.sendMessage(chatId, content));
+      const sent = await withTimeout(typeof content === 'object' && 'media' in content
+        ? whatsappClient.sendMessage(chatId, content.media, { caption: content.caption })
+        : whatsappClient.sendMessage(chatId, content));
       if (!sent && employeeNotification) throw new Error('WhatsApp did not return a sent message.');
       return;
     } catch (error) {

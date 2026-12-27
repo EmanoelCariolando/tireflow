@@ -422,6 +422,16 @@ function countMovements(movements: MonthlyMovementWithRelations[]): MonthlyMovem
   };
 }
 
+/** The rate the commission message applies before the month is closed. */
+export function getReportedCommissionRate(sale: MonthlyMovementWithRelations, commissionPercent: number): number {
+  const rate = getCommissionPercentForCategory(
+    sale.product.category,
+    sale.commissionPercent === null ? commissionPercent : toNumber(sale.commissionPercent)
+  );
+  if (sale.isCityHallSale || rate === 0) return 0;
+  return rate === DISCOUNTED_COMMISSION_PERCENT ? rate : STANDARD_COMMISSION_PERCENT;
+}
+
 function summarizeSellers(
   sales: MonthlyMovementWithRelations[],
   commissionPercent: number
@@ -450,11 +460,8 @@ function summarizeSellers(
     current.quantity += sale.quantity ?? 0;
     current.totalValue += toNumber(sale.totalValue);
     const saleValue = toNumber(sale.totalValue);
-    const saleCommissionPercent = getCommissionPercentForCategory(
-      sale.product.category,
-      sale.commissionPercent === null ? commissionPercent : toNumber(sale.commissionPercent)
-    );
-    if (sale.isCityHallSale || saleCommissionPercent === 0) {
+    const saleCommissionPercent = getReportedCommissionRate(sale, commissionPercent);
+    if (saleCommissionPercent === 0) {
       current.cityHallSalesValue += toNumber(sale.totalValue);
     } else if (saleCommissionPercent === DISCOUNTED_COMMISSION_PERCENT) {
       current.commissionBase += saleValue;

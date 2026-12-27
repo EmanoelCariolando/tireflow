@@ -10,6 +10,7 @@ import {
   sendRequiredBossMediaNotification,
   sendRequiredBossTextNotification,
 } from './notificationService.js';
+import { buildCommissionPdf, loadCommissionDetails } from './commissionPdfService.js';
 import { sendEmployeeCommissionsForPeriod } from './monthlyEmployeeCommissionService.js';
 import {
   buildCommissionReport,
@@ -187,24 +188,35 @@ async function sendCommissionReport(now: Date): Promise<void> {
       return;
     }
 
-    const messages = [await buildCommissionReport(now, env.monthlyCommissionPercent)];
+    const text = await buildCommissionReport(now, env.monthlyCommissionPercent);
+    const details = await loadCommissionDetails(getCommissionPeriod(now));
+    const deliveries = [() => sendRequiredBossTextNotification(text)];
+    if (details.statements.length) {
+      const month = periodKey.split('-').reverse().join('/');
+      deliveries.push(async () => {
+        const pdf = await buildCommissionPdf(details, env.branchName, now);
+        await sendRequiredBossMediaNotification(new WhatsAppMessageMedia(
+          'application/pdf', pdf.toString('base64'), `Vendas das comissões ${month.replace('/', '-')}.pdf`, pdf.length
+        ), `📄 *VENDAS DAS COMISSÕES — ${month}*\nEste PDF mostra as vendas que geraram a comissão de cada vendedor. Use para conferir os valores.`);
+      });
+    }
     const sentParts = storedState?.periodKey === periodKey
-      ? Math.min(storedState.sentParts, messages.length)
+      ? Math.min(storedState.sentParts, deliveries.length)
       : 0;
 
-    for (let index = sentParts; index < messages.length; index++) {
-      await sendRequiredBossTextNotification(messages[index]!);
+    for (let index = sentParts; index < deliveries.length; index++) {
+      await deliveries[index]!();
       const nextSentParts = index + 1;
       await writeState(COMMISSION_REPORT_STATE_PATH, {
         periodKey,
         sentParts: nextSentParts,
-        completed: nextSentParts === messages.length,
+        completed: nextSentParts === deliveries.length,
       });
     }
 
     completedCommissionPeriodKey = periodKey;
     console.log(
-      `[COMMISSION_REPORT] Report for ${periodKey} sent privately to BOSS_PRIVATE_NUMBER.`
+      `[COMMISSION_REPORT] Report and PDF for ${periodKey} sent privately to BOSS_PRIVATE_NUMBER.`
     );
   } catch (error) {
     console.error('[COMMISSION_REPORT] Error sending commission report:', error);

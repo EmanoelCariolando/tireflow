@@ -7,6 +7,13 @@ export async function findClosedFinancialPeriod(start: Date, end: Date) {
   return prisma.financialClosing.findUnique({ where: { period: period.key } });
 }
 
+export function findCommissionAdjustments(ids: string[]) {
+  return prisma.commissionAdjustment.findMany({
+    where: { id: { in: ids } },
+    include: { reversalItem: { include: { reversal: true, movement: { include: { product: true } } } } },
+  });
+}
+
 export async function findFinancialRefunds(start: Date, end: Date) {
   const refunds = await prisma.saleReversal.findMany({
     where: { createdAt: { gte: start, lt: end } }, include: {
