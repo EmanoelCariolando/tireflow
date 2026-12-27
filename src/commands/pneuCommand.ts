@@ -10,6 +10,7 @@ import {
   findAvailableProductsByReference,
   findSuggestedActiveReferences,
 } from '../services/productService.js';
+import { recordShortageSearch } from '../services/purchaseSuggestionService.js';
 import env from '../config/env.js';
 import { clearMenuSession } from '../utils/menuSessionStore.js';
 import { saveProductActionSession } from '../utils/productActionSessionStore.js';
@@ -183,6 +184,7 @@ export async function handlePneuCommand(message: Message, rawMeasure: string): P
     const queryStartedAt = Date.now();
     const matches = await findAvailableProductsByReference(normalized);
     const queryMs = Date.now() - queryStartedAt;
+    await recordShortageSearch(() => findActiveProductsByReference(normalized));
 
     if (matches.length === 0) {
       const activeMatches = await findActiveProductsByReference(normalized);

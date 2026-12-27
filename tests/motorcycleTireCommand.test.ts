@@ -151,7 +151,7 @@ test('complete size filters motorcycles of the same rim in the chat and in sales
     assert.equal(getProductActionSession(userId, chatId)?.mode, 'standard');
 
     const sale = await searchNonTireProductsForSale('mt 2.75-17');
-    assert.equal(query.mock.calls[1]?.arguments[0], false);
+    assert.equal(query.mock.calls.at(-1)?.arguments[0], false);
     assert.deepEqual(sale?.products.map(({ id }) => id), ['matching-size']);
     assert.match(sale?.format(sale.products) ?? '', /MEDIDA 2\.75-17/);
 

@@ -10,6 +10,7 @@ import { normalizeTireSize } from '../utils/normalizeTireSize.js';
 import { clearLastQuery, saveLastQuery, type QueriedProduct } from '../utils/lastQueryStore.js';
 import { saveProductActionSession } from '../utils/productActionSessionStore.js';
 import { formatProductChoiceQuestion, formatProductList } from './pneuCommand.js';
+import { recordShortageSearch } from '../services/purchaseSuggestionService.js';
 
 export interface MotorcycleTireQuery {
   rim: number;
@@ -77,6 +78,9 @@ export async function handleMotorcycleTireCommand(
 
   try {
     const rows = await findMotorcycleTires(query);
+    if (query.reference && !query.zeroStock) {
+      await recordShortageSearch(async () => [...rows, ...await findMotorcycleTires({ ...query, zeroStock: true })]);
+    }
     const description = describeMotorcycleTireQuery(query);
     const products: QueriedProduct[] = rows
       .map((row) => ({

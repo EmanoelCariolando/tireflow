@@ -15,4 +15,5 @@ export const COMMISSION_REPORT_STATE_PATH = path.join(DATA_DIRECTORY, 'commissio
 export const STARTUP_RECOVERY_STATE_PATH = path.join(DATA_DIRECTORY, 'startup-recovery-state.json');
 export const PENDING_REMINDER_STATE_PATH = path.join(DATA_DIRECTORY, 'pending-reminder-state.json');
 export const BOSS_PENDING_STATE_PATH = path.join(DATA_DIRECTORY, 'boss-pending-state.json');
+export const PURCHASE_SUGGESTION_STATE_PATH = path.join(DATA_DIRECTORY, 'purchase-suggestion-state.json');
 export const PRODUCT_SEED_CSV_PATH = path.join(DATA_DIRECTORY, 'seed', 'initial_products.csv');

@@ -57,6 +57,17 @@ export const movementRepository = {
     });
   },
 
+  findSalesWithReversalsSince(start: Date, client: PrismaClientOrTransaction = prisma) {
+    return client.movement.findMany({
+      where: { type: 'SALE', createdAt: { gte: start } },
+      select: {
+        quantity: true,
+        product: { select: { category: true, reference: true } },
+        reversalItems: { select: { quantity: true } },
+      },
+    });
+  },
+
   findByType(type: MovementType, client: PrismaClientOrTransaction = prisma) {
     return client.movement.findMany({
       where: { type },
