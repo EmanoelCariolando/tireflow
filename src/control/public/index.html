@@ -75,11 +75,11 @@
       <div class="section-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-stock"/></svg><div><h2 id="stock-heading">Atualizar estoque pelo PDF</h2><p>Escolha a lista de pneus do mês. Nada é gravado antes de você conferir e confirmar.</p></div></div>
       <form id="stock-form" class="stock-form">
         <label class="stock-file">Lista em PDF<input type="file" id="stock-file" accept="application/pdf,.pdf" required></label>
-        <label>Dia da contagem<input type="date" id="stock-day" required></label>
-        <label>Hora em que terminou<input type="time" id="stock-time" required></label>
+        <label>Dia da lista<input type="date" id="stock-day" required></label>
+        <label>Hora da lista<input type="time" id="stock-time" required></label>
         <button class="button primary" id="stock-read">Ler PDF</button>
       </form>
-      <p class="footnote">A hora serve para separar as vendas feitas depois da contagem.</p>
+      <p id="stock-moment" class="footnote" role="status">O dia e a hora vêm do PDF. Servem para separar as vendas feitas depois da lista.</p>
       <p id="stock-progress" class="stock-progress" role="status"></p>
       <div id="stock-message" class="notice" role="alert" hidden></div>
       <div id="stock-review" hidden>

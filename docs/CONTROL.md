@@ -225,8 +225,10 @@ tem limite de dois minutos, pois não adquire o bloqueio de criação.
 
 ## Atualizar estoque pelo PDF
 
-Em **Estoque**, escolha a lista mensal, informe o dia e a hora em que a contagem
-terminou e clique em **Ler PDF**. A leitura não grava nada.
+Em **Estoque**, escolha a lista mensal e clique em **Ler PDF**. A leitura não grava nada.
+O dia e a hora vêm da data de criação do PDF e separam as vendas feitas depois; corrija
+se a lista estava sem as últimas vendas. PDF sem essa data, ou feito em dia diferente do
+nome do arquivo, exige informar a hora.
 
 - Só pneus (categoria `TIRE`) reconhecidos com certeza entram sozinhos. Nome não
   reconhecido, venda pendente aberta ou lançamento depois da contagem exigem decisão;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -53,6 +53,20 @@ test('the PDF reader checks each line and refuses another layout', async () => {
   await assert.rejects(async () => readStockPdf(new Uint8Array(await pdfWith(lines, { header: false }))), /padrão conhecido/);
   await assert.rejects(() => readStockPdf(new TextEncoder().encode('%PDF-1.4 lixo')), /abrir o PDF/);
   await assert.rejects(async () => readStockPdf(new Uint8Array(await pdfWith(lines.map(line => [...line.slice(0, 5), 99] as unknown as Line)))), /formato do PDF pode ter mudado/);
+});
+
+test('the panel takes the moment of the list from the PDF and never invents one', async () => {
+  const source = await readFile('src/control/public/stock.js', 'utf8');
+  const body = source.match(/function pdfCreatedAt[\s\S]*?\n}/)?.[0];
+  assert.ok(body);
+  const createdAt = new Function(`${body.replaceAll('\r', '')}; return pdfCreatedAt;`)() as (content: string) => Date | null;
+  const iso = (value: string) => createdAt(`<< /CreationDate (${value}) >>`)?.toISOString();
+  assert.equal(iso("D:20261223105853-03'00'"), '2026-12-23T13:58:53.000Z');
+  assert.equal(iso("D:20261223105853-03'00"), '2026-12-23T13:58:53.000Z');
+  assert.equal(iso('D:20261223135853Z'), '2026-12-23T13:58:53.000Z');
+  assert.equal(createdAt('/CreationDate (D:20261223105853)')?.getHours(), 10);
+  assert.equal(createdAt('/CreationDate (D:20261399105853)'), null);
+  assert.equal(createdAt('%PDF-1.7'), null);
 });
 
 test('stock lists change only what was recognized or decided, in one transaction', { timeout: 120_000 }, async t => {

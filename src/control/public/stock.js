@@ -35,9 +35,38 @@ function suggestDay(name) {
   byId('stock-day').value = `${year.length === 2 ? `20${year}` : year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
+/** The moment the PDF was made, which is when the supplier's sheet stopped counting sales. */
+function pdfCreatedAt(content) {
+  const found = content.match(/\/CreationDate\s*\(D:(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(?:Z|([+-]\d\d)'?(\d\d)?)?/);
+  if (!found) return null;
+  const [text, year, month, day, hour, minute, second, offsetHour, offsetMinute = '00'] = found;
+  const zone = offsetHour ? `${offsetHour}:${offsetMinute}` : text.endsWith('Z') ? 'Z' : '';
+  const created = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}${zone}`);
+  return Number.isNaN(created.getTime()) ? null : created;
+}
+
+async function suggestMoment(file) {
+  byId('stock-day').value = byId('stock-time').value = '';
+  suggestDay(file.name);
+  const created = pdfCreatedAt(new TextDecoder('latin1').decode(await file.arrayBuffer().catch(() => new ArrayBuffer(0))));
+  // Another file or a typed time wins over a suggestion that arrives late.
+  if (stockUi.file !== file || byId('stock-time').value) return;
+  const pad = value => String(value).padStart(2, '0');
+  const day = created && `${created.getFullYear()}-${pad(created.getMonth() + 1)}-${pad(created.getDate())}`;
+  const named = byId('stock-day').value;
+  // A list printed on another day does not say when its sales stopped.
+  if (!day || (named && named !== day)) {
+    byId('stock-moment').textContent = `${day ? 'Este PDF foi feito em outro dia' : 'Este PDF não traz a hora em que foi feito'}. Informe até que dia e hora as vendas estavam lançadas na lista.`;
+    return;
+  }
+  byId('stock-day').value = day;
+  byId('stock-time').value = `${pad(created.getHours())}:${pad(created.getMinutes())}`;
+  byId('stock-moment').textContent = 'Dia e hora preenchidos pelo PDF. Corrija só se a lista estava sem as últimas vendas.';
+}
+
 async function readStock(message = '') {
   const counted = new Date(`${byId('stock-day').value}T${byId('stock-time').value}`);
-  if (!stockUi.file || Number.isNaN(counted.getTime())) return stockMessage('Escolha o PDF e informe o dia e a hora em que o estoque foi contado.', 'warning');
+  if (!stockUi.file || Number.isNaN(counted.getTime())) return stockMessage('Escolha o PDF e informe até que dia e hora as vendas estavam lançadas na lista.', 'warning');
   const previous = stockUi.plan;
   setStockBusy('Lendo o PDF…');
   try {
@@ -254,7 +283,7 @@ byId('stock-file').addEventListener('change', event => {
   stockUi.file = event.target.files[0] ?? null;
   clearStock();
   stockMessage('');
-  if (stockUi.file) suggestDay(stockUi.file.name);
+  if (stockUi.file) void suggestMoment(stockUi.file);
 });
 for (const id of ['stock-day', 'stock-time']) byId(id).addEventListener('change', clearStock);
 byId('stock-form').addEventListener('submit', event => { event.preventDefault(); if (!submitting) void readStock(); });
