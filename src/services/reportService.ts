@@ -50,11 +50,19 @@ interface TodayReportMovementCounts {
   priceChange: number;
 }
 
+interface SellerDaySummary {
+  name: string;
+  sales: number;
+  total: number;
+}
+
 export interface TodayReportFormatInput {
   referenceDate: Date;
   hasMovements: boolean;
   paymentTotals: PaymentTotals;
   totalRevenue: number;
+  sellers: SellerDaySummary[];
+  refundTotal: number;
   movementCounts: TodayReportMovementCounts;
   bestSeller?: {
     reference: string;
@@ -152,6 +160,8 @@ export async function buildTodayReport(referenceDate = new Date()): Promise<stri
     hasMovements: movements.length > 0 || stockHistory.length > 0 || refunds.total > 0,
     paymentTotals,
     totalRevenue: totalRevenue - refunds.total,
+    sellers: summarizeSalesBySeller(sales),
+    refundTotal: refunds.total,
     movementCounts,
     zeroStockProducts,
     bestSeller: bestSeller
@@ -190,6 +200,7 @@ export function formatTodayReport(input: TodayReportFormatInput): string {
     `💳 Cartão: *${formatCurrency(input.paymentTotals.Cartão)}*`,
     `🧾 Nota: *${formatCurrency(input.paymentTotals.Nota)}*`,
     '',
+    ...formatSellers(input.sellers, input.refundTotal),
     '📊 *MOVIMENTAÇÕES*',
     `🛒 Vendas: *${input.movementCounts.sale}*`,
     `📥 Entradas: *${input.movementCounts.entry}*`,
@@ -265,6 +276,31 @@ function getMovementCounts(movements: MovementWithRelations[]): TodayReportMovem
 
 function getSaleGroupKey(sale: MovementWithRelations): string {
   return sale.saleGroupCode || sale.code;
+}
+
+function summarizeSalesBySeller(sales: MovementWithRelations[]): SellerDaySummary[] {
+  const sellers = new Map<string, { name: string; groups: Set<string>; cents: number }>();
+  for (const sale of sales) {
+    const seller = sellers.get(sale.userId) ?? { name: sale.user.name, groups: new Set<string>(), cents: 0 };
+    seller.groups.add(getSaleGroupKey(sale));
+    seller.cents += Math.round(toNumber(sale.totalValue) * 100);
+    sellers.set(sale.userId, seller);
+  }
+  // Alphabetical on purpose: the owner does not want this to read as a ranking.
+  return [...sellers.values()]
+    .map(({ name, groups, cents }) => ({ name, sales: groups.size, total: cents / 100 }))
+    .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
+}
+
+function formatSellers(sellers: SellerDaySummary[], refundTotal: number): string[] {
+  if (!sellers.length && refundTotal === 0) return [];
+  return [
+    '👥 *VENDEDORES*',
+    ...sellers.map(({ name, sales, total }) =>
+      `👤 ${name}: *${sales} ${sales === 1 ? 'venda' : 'vendas'}* | *${formatCurrency(total)}*`),
+    ...(refundTotal > 0 ? [`↩️ Estornos do dia: *-${formatCurrency(refundTotal)}*`] : []),
+    '',
+  ];
 }
 
 function summarizeSalesByProduct(sales: MovementWithRelations[]): ProductSalesSummary[] {

@@ -32,10 +32,16 @@ test('daily zero stock uses reservation day, not later settlement, and preserves
   assert.match(opening, /FATURAMENTO: R\$0,00/);
   movements = [{ productId: 'p', type: 'SALE', saleGroupCode: 'V-TEST',
     createdAt: pending.resolvedAt, previousStock: 2, newStock: 0, quantity: 2, totalValue: 200,
-    paymentMethod: 'PIX', paymentDetails: null, product: { reference: '175/70 R14', description: 'RESERVA' } }] as unknown as ReportMovements;
+    paymentMethod: 'PIX', paymentDetails: null, userId: 'b', user: { name: 'B' },
+    product: { reference: '175/70 R14', description: 'RESERVA' } },
+    { productId: 'p', type: 'SALE', saleGroupCode: 'V-TEST', createdAt: pending.resolvedAt, quantity: 1, totalValue: 50,
+      paymentMethod: 'PIX', paymentDetails: null, userId: 'b', user: { name: 'B' }, product: {} },
+    { productId: 'p', type: 'SALE', code: 'M-A', createdAt: pending.resolvedAt, quantity: 1, totalValue: 300,
+      paymentMethod: 'PIX', paymentDetails: null, userId: 'a', user: { name: 'A' }, product: {} }] as unknown as ReportMovements;
   const closing = await buildTodayReport(new Date(2026, 6, 28, 12));
   assert.doesNotMatch(closing, /🔴.*RESERVA/);
-  assert.match(closing, /FATURAMENTO: R\$200,00/);
+  assert.match(closing, /FATURAMENTO: R\$550,00/);
+  assert.match(closing, /👤 A: \*1 venda\* \| \*R\$300,00\*\n👤 B: \*1 venda\* \| \*R\$250,00\*/);
   pending.status = 'RETURNED'; pending.completedSaleGroupCode = null;
   movements = [];
   assert.doesNotMatch(await buildTodayReport(new Date(2026, 6, 28, 12)), /🔴.*RESERVA/);
@@ -73,6 +79,8 @@ test('formats an empty daily report as a reduced report', () => {
       Nota: 0,
     },
     totalRevenue: 0,
+    sellers: [],
+    refundTotal: 0,
     movementCounts: {
       sale: 0,
       entry: 0,
@@ -107,7 +115,9 @@ test('highlights revenue, movement numbers and the best-selling tire', () => {
       Cartão: 320,
       Nota: 0,
     },
-    totalRevenue: 1220,
+    totalRevenue: 1170,
+    sellers: [{ name: 'Ana', sales: 1, total: 320 }, { name: 'Bruno', sales: 3, total: 900 }],
+    refundTotal: 50,
     movementCounts: {
       sale: 4,
       entry: 2,
@@ -133,7 +143,8 @@ test('highlights revenue, movement numbers and the best-selling tire', () => {
     ],
   });
 
-  assert.match(report, /💰 \*FATURAMENTO: R\$1220,00\*/);
+  assert.match(report, /💰 \*FATURAMENTO: R\$1170,00\*/);
+  assert.match(report, /👥 \*VENDEDORES\*\n👤 Ana: \*1 venda\* \| \*R\$320,00\*\n👤 Bruno: \*3 vendas\* \| \*R\$900,00\*\n↩️ Estornos do dia: \*-R\$50,00\*\n\n📊/);
   assert.match(report, /🛒 Vendas: \*4\*[\s\S]*📥 Entradas: \*2\*/);
   assert.match(report, /🧮 Ajustes: \*1\*[\s\S]*🏷️ Preços: \*3\*/);
   assert.match(report, /🛞 \*175\/70 R14 — PIRELLI FORMULA EVO\*/);
