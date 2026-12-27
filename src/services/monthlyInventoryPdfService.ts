@@ -26,7 +26,7 @@ const detail = (text: string): PdfText => ({ text, size: 8.5, color: pdfColors.m
 export function buildMonthlyInventoryPdf(input: MonthlyInventoryPdfInput): Promise<Buffer> {
   const stock = input.mode === 'stock';
   const document = new ReportDocument({
-    title: stock ? 'Backup diário de estoque' : 'Relatório mensal',
+    title: stock ? 'Estoque de pneus' : 'Relatório mensal',
     branch: input.branchName,
     timestamp: `${stock ? 'Posição em' : 'Gerado em'} ${pdfDateTime(input.generatedAt)}`,
     subtitle: stock

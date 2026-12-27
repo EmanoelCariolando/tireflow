@@ -205,7 +205,7 @@ test('monthly PDF paginates complete daily history and keeps it out of current s
   assert.ok(pdf.length < 500_000);
   const stock = pdfPages(await buildMonthlyInventoryPdf({ ...input, mode: 'stock' })).map(page => page.text).join('\n');
   assert.doesNotMatch(stock, /Histórico de movimentações|REGISTRO/);
-  assert.match(stock, /Backup diário de estoque/);
+  assert.match(stock, /Estoque de pneus/);
 });
 
 test('stock backup keeps all rows, repeats column headings and never splits normal product descriptions', async () => {

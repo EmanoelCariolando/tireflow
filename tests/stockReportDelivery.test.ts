@@ -31,7 +31,7 @@ test('sends the current stock PDF every five days and replaces only its own succ
     assert.equal(recipient, group);
     assert.equal(media.mimetype, 'application/pdf');
     assert.equal(Buffer.from(media.data, 'base64').subarray(0, 5).toString(), '%PDF-');
-    assert.match(options.caption, /Baixe.*sem internet/i);
+    assert.match(options.caption, /Baixe agora\.\* Se a internet cair, é só abrir este PDF\.\n🕒 Estoque de \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}\./);
     events.push('send');
     const id = `stock-${++serial}`;
     return { fromMe: true, type: 'document', id: { _serialized: id, id, remote: group, fromMe: true },

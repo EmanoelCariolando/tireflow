@@ -213,10 +213,11 @@ o privado do patrão somente à baixa das próprias pendências. A ligação ent
 | Diário privado | `dailyReportScheduler`, horário configurado; recupera atraso do mesmo dia |
 | PDF de estoque no grupo | Mesmo scheduler, intervalo mínimo 120h, tentativa de fixação por 7 dias; não apaga avisos alheios |
 | Mensal ao responsável | `monthlyReportScheduler`, a partir do dia 1, mês anterior; texto e PDF com progresso persistido |
-| Comissões ao responsável | A partir do dia 20; relatório não implica fechamento ou pagamento |
-| Comissões privadas por funcionário | HEAD `26045ca`: depende de fechamento existente, funcionário ativo e conta válida; marcador por período/vendedor |
+| Comissões ao responsável | A partir do dia 20; texto e PDF das vendas (`commissionPdfService`); relatório não implica fechamento ou pagamento |
+| Comissões privadas por funcionário | HEAD `26045ca`: depende de fechamento existente, funcionário ativo e conta válida; marcador por período/vendedor, um para o texto e outro para o PDF |
 | Pendências | Privado ao responsável da pendência, inclusive na abertura, e às 09:00; grupo às 16:00, relógio São Paulo. As do patrão só vão ao grupo após 3 dias sem resposta |
 | Dicas de busca | Opt-in, dois horários configurados, padrão 08:30/14:00; catálogo ativo, rotação persistida antes do envio |
+| Sugestão de compra | `purchaseSuggestionService`: segundas, 08:00 às 20:00 de São Paulo, ao responsável; vendas de 30 dias e pesquisas em falta; envio sem confirmação não se repete |
 | Saúde | Monitor/log e heartbeat do painel; ver `healthService` e `control/heartbeat` |
 
 Deduplicação de eventos é em memória (10 minutos, limite de registros). Não equivale

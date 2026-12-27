@@ -5,6 +5,7 @@ import env from '../config/env.js';
 import { DAILY_REPORT_STATE_PATH, STOCK_REPORT_STATE_PATH } from '../config/appPaths.js';
 import { buildTodayReport } from './reportService.js';
 import { sendOwnerNotification, sendOfficialGroupStockPdf, pinOfficialGroupStockPdf } from './notificationService.js';
+import { pdfDateTime } from './pdf/reportFormat.js';
 import { buildCurrentStockReportPdf } from './monthlyReportService.js';
 import { isGroupChatId } from '../utils/messageContext.js';
 
@@ -92,9 +93,9 @@ export async function sendStockReportIfDue(now = new Date()): Promise<void> {
     const previous = stored?.groupId === groupId ? stored : null;
     if (previous && now.getTime() - Date.parse(previous.sentAt) < STOCK_REPORT_INTERVAL_MS) return;
     const report = await buildCurrentStockReportPdf(now);
-    const caption = `📦 Estoque de pneus — ${env.branchName}\n` +
-      `Gerado em ${now.toLocaleString('pt-BR')}.\nBaixe o PDF para consultar sem internet. ` +
-      'Os saldos representam a posição desta geração; confira movimentações posteriores.';
+    const caption = `📦 *ESTOQUE DE PNEUS*\n🏢 ${env.branchName}\n\n` +
+      '📥 *Baixe agora.* Se a internet cair, é só abrir este PDF.\n' +
+      `🕒 Estoque de ${pdfDateTime(now)}. Vendas depois disso não aparecem.`;
     const message = await sendOfficialGroupStockPdf(new MessageMedia('application/pdf', report.pdfBuffer.toString('base64'),
       report.pdfFileName, report.pdfBuffer.length), caption);
     const state: StockReportState = { groupId, sentAt: now.toISOString(), pinnedMessageId: previous?.pinnedMessageId ?? null };

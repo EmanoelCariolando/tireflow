@@ -26,7 +26,7 @@ test('stock PDF reads current tires without consulting movement history; monthly
   ]);
   const stock = await buildCurrentStockReportPdf(new Date(2026, 8, 28, 18));
   const text = pdfText(stock.pdfBuffer);
-  assert.match(text, /Backup diário de estoque/);
+  assert.match(text, /Estoque de pneus/);
   assert.match(text, /2 registros · 9 unidades/);
   assert.match(text, /Referência\nDescrição\nSaldo/);
   assert.match(text, /PNEU TESTE ATUAL/);

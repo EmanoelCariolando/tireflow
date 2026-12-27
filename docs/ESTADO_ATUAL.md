@@ -36,6 +36,20 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / hora da lista pelo PDF, vendedores no diário, sugestão de compra, PDF das comissões, legenda do PDF de estoque / 26/12/2026
+Branch: master, a partir de ddaf57f; commit e push autorizados pelo usuário em 26/12. Lojas ainda sem isto
+Feito: public/stock.js lê CreationDate do PDF e preenche os campos, que continuam editáveis
+  reportService: seção VENDEDORES em ordem alfabética, sem ranking (pedido do usuário), e estornos
+  purchaseSuggestionService: resumo semanal ao patrão (regras em PRODUCTION.md); sem migração
+  commissionPdfService: PDF das vendas junto das comissões do dia 20, ao responsável (todos) e a cada
+  vendedor (só as dele, depois de fechar o mês); legenda e nome de arquivo claros
+Decidido: NÃO ler valor de comprovante por foto (usuário descartou em 26/12)
+Testes: typecheck código 0; suíte completa 810/810 (93 arquivos). WhatsApp real não testado
+Congo: em ddaf57f, bot ligado, dicas configuradas no .env (24/12). Falta reabrir o painel, ler o PDF
+  de 23/12 (criado às 10:58) SEM gravar e revisar o resumo com o usuário
+```
+
+```text
 Agente / tarefa / data: Claude Code / barra e resumo da atualização no painel / 24/12/2026
 Branch: master sobre b767cea; commit e push autorizados pelo usuário em 24/12/2026
 Testes: typecheck código 0; suíte completa 808/808; barra, conclusão e erro vistos no navegador (dados falsos)

@@ -61,6 +61,12 @@ vendido. Escolher o preço à vista, por si só, não conta como desconto. Bater
 desconto também rendem 1%; notas de prefeitura ficam fora da comissão. A regra por categoria
 também se aplica às vendas já registradas ao gerar relatórios, sem alterar os registros originais.
 
+Logo após a mensagem de comissões vai um PDF com as vendas que as geraram: data, código, produto,
+valor, taxa e comissão, mais os estornos descontados. O responsável recebe as de todos os
+vendedores; cada vendedor recebe só as suas, e só depois de `fechar mes`. Os números vêm do
+fechamento ou, antes dele, da prévia, como na mensagem. Comissões enviadas por uma versão sem o
+PDF não são reenviadas.
+
 Deixe `MONTHLY_REPORT_TIME` vazio para manter os dois envios desativados. Os envios são privados,
 não usam o grupo oficial e distribuem pagamentos mistos entre suas formas reais.
 
@@ -94,6 +100,17 @@ A rotação é guardada em `data/daily-tips-state.json` e continua após reinici
 perdidos enquanto o bot estiver desligado são pulados. Há uma tentativa de envio por
 horário para evitar duplicatas quando o WhatsApp não confirmar a entrega. Use
 `DAILY_TIPS_ENABLED=false` para desativar as dicas.
+
+A **sugestão de compra** vai ao privado de `BOSS_PRIVATE_NUMBER` às segundas, a partir das
+08:00 de Brasília (se o bot estiver desligado, até as 20:00 do mesmo dia). Vale para pneus de
+carro e de moto, por medida, e não envia nada quando não há o que sugerir:
+
+- **Saindo muito:** 4 ou mais vendidos em 30 dias, sem os estornados, e estoque para até 15 dias.
+- **Procurado e em falta:** pesquisado em 2 ou mais dias dos últimos 30, com a maioria das
+  opções zerada ou com 1 unidade, tanto na pesquisa quanto no envio.
+
+As pesquisas em falta ficam em `data/purchase-suggestion-state.json`, sem guardar quem
+pesquisou. Perder o arquivo só reinicia essa contagem.
 
 Somente em Monteiro, habilite a localização física dos pneus:
 
