@@ -41,6 +41,9 @@ export async function acquireDatabaseMaintenanceLock(databasePath: string, recov
     if (!recovery && purpose === 'app' && (cause as NodeJS.ErrnoException).code === 'EEXIST') {
       return reclaimAbandonedAppLock(databasePath);
     }
+    if (!recovery && purpose === 'backup' && (cause as NodeJS.ErrnoException).code === 'EEXIST' && await removeAbandonedBackupLock(lockPath)) {
+      return acquireDatabaseMaintenanceLock(databasePath, recovery, purpose);
+    }
     throw new Error('Banco em uso ou bloqueio anterior pendente. Pare o serviço; use --recover apenas após verificar os processos.', { cause });
   }
   try { await handle.writeFile(owner); await handle.sync(); } finally { await handle.close(); }
@@ -99,6 +102,32 @@ async function reclaimAbandonedAppLock(databasePath: string): Promise<() => Prom
     await fs.unlink(path.join(guard, 'owner.json'));
     await fs.rmdir(guard);
   }
+}
+
+const ABANDONED_BACKUP_LOCK_MS = 12 * 60 * 60 * 1000;
+
+async function removeAbandonedBackupLock(lockPath: string): Promise<boolean> {
+  const owner = await fs.readFile(lockPath, 'utf8');
+  // No backup lasts this long: the pid was reused by Windows or the power went out while writing the lock.
+  let abandoned = Date.now() - (await fs.lstat(lockPath)).mtimeMs > ABANDONED_BACKUP_LOCK_MS;
+  if (!abandoned) {
+    let pid: unknown;
+    try { pid = (JSON.parse(owner) as { pid?: unknown }).pid; } catch { return false; }
+    if (!Number.isSafeInteger(pid) || Number(pid) <= 0) return false;
+    try { process.kill(Number(pid), 0); }
+    catch (error) { abandoned = (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+  }
+  if (!abandoned) return false;
+  // Rename is atomic: of two processes reclaiming the same lock, only one gets it.
+  const claimed = `${lockPath}.${randomUUID()}`;
+  await fs.rename(lockPath, claimed);
+  if (await fs.readFile(claimed, 'utf8') !== owner) {
+    await fs.rename(claimed, lockPath);
+    return false;
+  }
+  await fs.unlink(claimed);
+  console.warn('[BACKUP] Bloqueio de um backup interrompido foi retirado automaticamente.');
+  return true;
 }
 
 export async function removeDeadDatabaseLock(databasePath: string): Promise<void> {

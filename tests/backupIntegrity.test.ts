@@ -109,6 +109,27 @@ test('backup integrity and retention use only isolated files and databases', asy
         if (mode === 'snapshot' || mode === 'partial-manifest') await assertRestorable(previous);
       });
     }
+    await t.test('a backup killed halfway does not block the following ones', async () => {
+      const f = await fixture();
+      const lock = `${resolveSqliteDatabasePath()}.backup.tireflow-lock`;
+      assert.equal(worker('published', f.directory, 18).status, 91);
+      await fs.access(lock);
+      await assertRestorable(await f.backup(19));
+      await assert.rejects(fs.access(lock), { code: 'ENOENT' });
+
+      // A live owner (this process) or an unreadable lock is respected while it is recent...
+      for (const owner of [JSON.stringify({ pid: process.pid, token: 'reused-pid', purpose: 'backup' }), '']) {
+        await fs.writeFile(lock, owner);
+        await assert.rejects(f.backup(20), /Banco em uso/);
+        assert.equal(await fs.readFile(lock, 'utf8'), owner);
+        // ...but no backup lasts this long: Windows reused the pid, or the power went out while writing it.
+        const old = new Date(Date.now() - 13 * 60 * 60 * 1000);
+        await fs.utimes(lock, old, old);
+        const recovered = await f.backup(20);
+        await assertRestorable(recovered);
+        await fs.rm(recovered, { recursive: true });
+      }
+    });
     for (const code of ['EACCES', 'ENOSPC']) {
       await t.test(`retention ${code} cannot remove the new verified backup`, async () => {
         const f = await fixture();

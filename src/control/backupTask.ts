@@ -27,15 +27,18 @@ async function main(): Promise<BackupStatus> {
   const latest = names.at(-1);
   if (!latest) return { createdAt: null, verifiedAt: null, verification: 'unavailable', photoFiles: null };
   let temporary: string | undefined;
+  // Kept on failure: a copy made just before a migrating update fails validation but is not late.
+  let createdAt: string | null = null;
   try {
     const backup = path.join(backupRoot, latest);
     const manifest = await inspectBackup(backup, env.branchName);
+    createdAt = manifest.createdAt;
     temporary = await mkdtemp(path.join(os.tmpdir(), 'tireflow-control-verify-'));
     const database = path.join(temporary, 'database.sqlite');
     await cp(path.join(backup, 'database.sqlite'), database, { force: false, errorOnExist: true });
     await validateStagedDatabase(database, path.join(backup, 'uploads', 'products'));
     return { createdAt: manifest.createdAt, verifiedAt: new Date().toISOString(), verification: 'verified', photoFiles: manifest.productPhotoFiles };
-  } catch { return { createdAt: null, verifiedAt: new Date().toISOString(), verification: 'failed', photoFiles: null }; }
+  } catch { return { createdAt, verifiedAt: new Date().toISOString(), verification: 'failed', photoFiles: null }; }
   finally {
     if (temporary && path.dirname(temporary) === path.resolve(os.tmpdir())) {
       await assertSafePath(temporary);

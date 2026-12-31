@@ -124,6 +124,12 @@ function showUpdateProgress(data) {
   const key = changes.length ? `${upcoming}:${changes.join()}` : '';
   if (key !== changesShown) { changesShown = key; byId('update-changes').open = upcoming || progress?.state === 'done'; }
 }
+function lateBackup({ backup, controlMode }) {
+  if (!backup || controlMode === 'local') return null;
+  if (!backup.createdAt) return 'nenhum backup válido foi encontrado.';
+  // The nightly task runs every 24 h; 36 h means at least one night failed.
+  return Date.now() - Date.parse(backup.createdAt) > 36 * 60 * 60 * 1000 ? `o último backup é de ${date(backup.createdAt)}.` : null;
+}
 function showHealth(data) {
   const state = data.service.state;
   const whatsapp = data.whatsappConnected;
@@ -135,6 +141,8 @@ function showHealth(data) {
   if (state === 'stopping') return health('warning', 'O bot está parando', 'Aguarde o encerramento do processo.');
   if (state !== 'online') return health('neutral', 'Estado do bot desconhecido', data.service.message || 'O painel não conseguiu consultar o serviço do Windows.');
   if (whatsapp === false) return health('warning', 'WhatsApp desconectado', 'O bot está ligado, mas sem WhatsApp. Escaneie o QR em Conectar WhatsApp.');
+  const late = lateBackup(data);
+  if (late) return health('warning', 'O backup precisa de atenção', `O bot está funcionando, mas ${late} Clique em Criar backup agora.`);
   if (whatsapp === true) return health('success', 'Tudo funcionando', 'Bot ligado e WhatsApp conectado.');
   return health('neutral', 'Bot ligado', 'Aguardando o bot informar a conexão do WhatsApp.');
 }

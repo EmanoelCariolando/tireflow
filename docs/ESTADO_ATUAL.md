@@ -36,6 +36,25 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / backup da noite travado em Monteiro / 31/12/2026 (commit e push autorizados pelo usuário em 31/12)
+Causa: run-scheduled-backup.ps1 usava 2>&1 sob ErrorActionPreference Stop; no PowerShell 5.1 o primeiro
+  aviso (stderr) matava o node no meio e a trava ficava. A retenção avisa sobre cópias anteriores a uma
+  migração, então o caso tende a repetir após atualização com migração. Provado em teste com PS 5.1;
+  que foi esse aviso em 09/12 é inferência (primeira noite após a atualização de 08/12)
+Feito: runner não morre por aviso; maintenanceLock retira trava de backup abandonada; painel avisa
+  backup com mais de 36 h (app.js, backupTask.ts). Guia: docs/DAILY_BACKUPS.md
+Testes: typecheck código 0; suíte completa 814/814 (junto da mudança do estoque abaixo); aviso visto no navegador
+Monteiro (31/12): bot religado, trava antiga renomeada, código em 95f74e8, serviço `tireflowmtr`.
+  Falta confirmar um backup novo e atualizar. Congo: conferir se os backups da noite estão saindo
+
+Agente / tarefa / data: Claude Code / painel recebe motos, câmaras e protetores / 31/12/2026 (commit e push autorizados pelo usuário em 31/12)
+Feito: stockPdf reconhece três listas (pneus, motos, câmaras); Produtos novos já vêm marcados para
+  conferir; cada lista tem sua última contagem; pneu sem 10X ganha o da lista se o à vista for igual
+Conferido com os dois PDFs de Monteiro de 30/12: 47 linhas/221 un. e 44 linhas/31 un., iguais ao total
+Decidido: o 10X NÃO aparece na pesquisa de pneus; só na escolha do valor da venda (já era assim)
+Falta: lista de pneus de carro de Monteiro com a coluna 10 X; mancal não tem categoria no bot;
+  baterias e recapados sem leitura no painel. Nada gravado em loja; WhatsApp real não testado
+
 Agente / tarefa / data: Claude Code / hora da lista pelo PDF, vendedores no diário, sugestão de compra, PDF das comissões, legenda do PDF de estoque / 26/12/2026
 Branch: master, a partir de ddaf57f; commit e push autorizados pelo usuário em 26/12. Lojas ainda sem isto
 Feito: public/stock.js lê CreationDate do PDF e preenche os campos, que continuam editáveis

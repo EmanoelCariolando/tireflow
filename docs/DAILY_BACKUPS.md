@@ -98,6 +98,11 @@ banco enquanto ele está aberto. As fotos são copiadas em seguida; se uma foto 
 exatamente naquele instante e não puder ser copiada, a rotina falha sem apagar backups anteriores e
 tenta novamente apenas na execução seguinte.
 
+Avisos do backup (por exemplo, cópias de antes de uma migração, que a retenção preserva) vão para o
+log e não interrompem a rotina. Se um backup for morto no meio, o seguinte retira a trava sozinho
+quando o processo já não existe ou quando ela tem mais de 12 horas. Trava recente de processo ativo
+continua respeitada. O painel avisa na visão geral quando o último backup tem mais de 36 horas.
+
 As tarefas aparecem em **Agendador de Tarefas > Biblioteca do Agendador de Tarefas**.
 
 ## 5. Alterar o horário

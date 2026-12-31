@@ -3,7 +3,8 @@ import test from 'node:test';
 import { ServiceController, backupOperation } from '../src/control/operations.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import os from 'node:os';
 import path from 'node:path';
 import { checkUpdate } from '../src/control/updates.js';
@@ -106,4 +107,17 @@ test('actual isolated backup inspector reports no backup without creating files'
     assert.deepEqual(JSON.parse(stdout), { createdAt: null, verifiedAt: null, verification: 'unavailable', photoFiles: null });
     assert.deepEqual(await readdir(root), []);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('panel warns only when the last backup is late or missing', async () => {
+  const source = await readFile(path.resolve('src/control/public/app.js'), 'utf8');
+  const code = /function lateBackup[\s\S]*?\n\}/.exec(source)?.[0];
+  assert.ok(code);
+  const late = runInNewContext(`const date = value => value; ${code}; lateBackup`) as (data: unknown) => string | null;
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
+  assert.equal(late({ backup: null }), null);
+  assert.equal(late({ backup: { createdAt: hoursAgo(25) } }), null);
+  assert.match(late({ backup: { createdAt: hoursAgo(49) } }) ?? '', /último backup é de/);
+  assert.match(late({ backup: { createdAt: null } }) ?? '', /nenhum backup válido/);
+  assert.equal(late({ backup: { createdAt: null }, controlMode: 'local' }), null);
 });

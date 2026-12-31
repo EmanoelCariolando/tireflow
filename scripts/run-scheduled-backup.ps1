@@ -155,9 +155,13 @@ Write-ScheduledBackupLog "Iniciando backup ao vivo de '$ExpectedBranchName'. O s
 try {
   Push-Location $projectRoot
   try {
+    # Under 'Stop', PowerShell 5.1 turns the first stderr line into a fatal error and kills node
+    # mid-backup, leaving its lock behind. The exit code below decides success.
+    $ErrorActionPreference = 'Continue'
     $backupOutput = @(& $nodeExecutable $backupEntryPoint 2>&1)
     $backupExitCode = $LASTEXITCODE
   } finally {
+    $ErrorActionPreference = 'Stop'
     Pop-Location
   }
 

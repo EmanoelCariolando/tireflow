@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -62,4 +64,34 @@ test('task removal is explicit and preserves all operational files', () => {
   assert.match(remover, /Unregister-ScheduledTask/);
   assert.doesNotMatch(remover, /Remove-Item/);
   assert.doesNotMatch(remover, /Remove-Service/);
+});
+
+test('a warning printed by the backup does not kill it halfway', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tireflow-scheduled-'));
+  try {
+    const project = path.join(root, 'project');
+    const backup = path.join(root, 'backups', 'one');
+    mkdirSync(path.join(project, 'dist', 'database'), { recursive: true });
+    mkdirSync(backup, { recursive: true });
+    writeFileSync(path.join(project, '.env'), `BRANCH_NAME="LOJA TESTE"\nNODE_ENV=production\nBACKUP_ROOT="${path.join(root, 'backups')}"\n`);
+    // Stand-in for the retention warning about copies from before a migration, followed by the lock release.
+    writeFileSync(path.join(project, 'dist', 'database', 'backup.js'), `
+      const fs = require('node:fs');
+      console.warn('aviso da retencao');
+      setTimeout(() => {
+        fs.writeFileSync(${JSON.stringify(path.join(root, 'released'))}, '');
+        fs.writeFileSync(${JSON.stringify(path.join(backup, 'backup-manifest.json'))}, '{"branchName":"LOJA TESTE"}');
+        console.log('[BACKUP_PATH] ' + ${JSON.stringify(backup)});
+      }, 1500);
+    `);
+    const result = spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', path.join(process.cwd(), 'scripts', 'run-scheduled-backup.ps1'), '-ServiceName', 'EventLog',
+      '-ProjectDirectory', project, '-ExpectedBranchName', 'LOJA TESTE', '-NodePath', process.execPath],
+      { encoding: 'utf8', timeout: 60000 });
+    const log = readFileSync(path.join(project, 'logs', 'scheduled-backup.log'), 'utf8');
+    assert.equal(existsSync(path.join(root, 'released')), true, log);
+    assert.equal(result.status, 0, log);
+    assert.match(log, /aviso da retencao/);
+    assert.match(log, /finalizada com sucesso/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
