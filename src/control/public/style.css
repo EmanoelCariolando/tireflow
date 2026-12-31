@@ -131,11 +131,13 @@ main { margin-left: 240px; padding: 26px 28px 0; }
 .stock-line strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .stock-decision { grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1.2fr); align-items: start; box-shadow: inset 3px 0 var(--amber); }
 .stock-decision.decided { box-shadow: inset 3px 0 var(--green); }
+.stock-fresh { grid-template-columns: minmax(0, 1fr) auto auto; }
+.stock-fresh .button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 .stock-value { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .stock-value.up { color: #5fe4a2; }
 .stock-value.down, .stock-value.warning { color: #ffcf6b; }
 .stock-new { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; margin-top: 10px; }
-.stock-new small { grid-column: 1 / -1; }
+.stock-new small, .stock-new .stock-wide { grid-column: 1 / -1; }
 .stock-footer { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding: 14px 0 0; border-top: 1px solid var(--line); background: var(--surface); }
 .stock-footer strong { font-size: 14px; }
 

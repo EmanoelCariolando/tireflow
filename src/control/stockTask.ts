@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { MovementType, ProductCategory } from '@prisma/client';
+import { MovementType } from '@prisma/client';
 import { PROJECT_ROOT } from '../config/appPaths.js';
 import env from '../config/env.js';
 import { resolveSqliteDatabasePath } from '../database/databasePath.js';
@@ -10,16 +10,18 @@ import { disconnectPrisma, prisma } from '../database/prisma.js';
 import { movementRepository } from '../repositories/movementRepository.js';
 import { userRepository } from '../repositories/userRepository.js';
 import { generateMovementCode } from '../utils/generateMovementCode.js';
-import { parseStockLocationChoice } from '../utils/stockLocation.js';
+import { normalizeStockLocation, parseStockLocationChoice } from '../utils/stockLocation.js';
 import { PANEL_USER, readCatalog } from './stockCatalog.js';
-import { readStockPdf, StockListError } from './stockPdf.js';
+import { readStockPdf, StockListError, type StockListKind } from './stockPdf.js';
 import { buildStockPlan, resolveStockPlan, StockPlanError, type RememberedNames } from './stockPlan.js';
 import type { StockPreview, StockResult, StockTaskRequest } from './stockUpdate.js';
 
 const STATE_FILE = path.join(PROJECT_ROOT, 'data', 'stock-list-state.json');
 const UNITS = ['CONGO', 'MONTEIRO'];
 
-interface State { names: RememberedNames; last: { hash: string; countedAt: string; appliedAt: string } | null }
+interface Applied { hash: string; countedAt: string; appliedAt: string }
+/** `last` is the tire list; the others came later and each one has its own calendar. */
+interface State { names: RememberedNames; last: Applied | null; others?: Partial<Record<StockListKind, Applied>> }
 
 async function readState(): Promise<State> {
   let text: string;
@@ -42,22 +44,27 @@ async function prepare(request: StockTaskRequest) {
   }
   const pdf = await readStockPdf(bytes);
   const branch = env.branchName.toUpperCase();
-  const mentioned = UNITS.filter(unit => `${request.fileName} ${pdf.title}`.toUpperCase().includes(unit));
+  // "CONGO/P.MAIS/W3" in a title lists storage places, not the store.
+  const title = pdf.title.replace(/CONGO(?=\s*\/\s*P\.?\s*MAIS)/i, '');
+  const mentioned = UNITS.filter(unit => `${request.fileName} ${title}`.toUpperCase().includes(unit));
   if (mentioned.length && UNITS.some(unit => branch.includes(unit)) && !mentioned.some(unit => branch.includes(unit))) {
     throw new StockListError(`Este PDF parece ser da loja ${mentioned.join(' / ')}, mas este painel é de ${env.branchName}. Nada foi alterado.`);
   }
   const state = await readState();
-  if (state.last && countedAt.getTime() < Date.parse(state.last.countedAt)) {
+  const last = pdf.kind === 'tires' ? state.last : state.others?.[pdf.kind];
+  if (last && countedAt.getTime() < Date.parse(last.countedAt)) {
     throw new StockListError('Já foi aplicada uma contagem mais nova que esta. Aplicar uma lista antiga estragaria o estoque.');
   }
-  const catalog = await readCatalog(countedAt);
+  const catalog = await readCatalog(countedAt, pdf.kind);
   const plan = buildStockPlan(pdf, catalog, state.names);
   const recognized = plan.rows.filter(row => row.status !== 'new' && row.status !== 'blocked').length;
-  if (recognized < plan.rows.length / 2) {
-    throw new StockListError(`Só ${recognized} de ${plan.rows.length} pneus do PDF existem neste cadastro. Confira se o PDF é desta loja. Nada foi alterado.`);
+  // A store that never had this kind of product starts from an empty catalog.
+  const starting = pdf.kind !== 'tires' && catalog.length < plan.rows.length / 2;
+  if (!starting && recognized < plan.rows.length / 2) {
+    throw new StockListError(`Só ${recognized} de ${plan.rows.length} produtos do PDF existem neste cadastro. Confira se o PDF é desta loja. Nada foi alterado.`);
   }
   const warnings: string[] = [];
-  if (state.last?.hash === hash) warnings.push('Este mesmo PDF já foi aplicado antes nesta loja.');
+  if (last?.hash === hash) warnings.push('Este mesmo PDF já foi aplicado antes nesta loja.');
   if (pdf.listDate && pdf.listDate !== request.countedDay) {
     warnings.push(`O PDF diz ${pdf.listDate.split('-').reverse().join('/')}, mas você informou outro dia para a contagem.`);
   }
@@ -65,7 +72,7 @@ async function prepare(request: StockTaskRequest) {
   if (pdf.printedTotal !== null && pdf.printedTotal !== pdf.sum) {
     warnings.push(`O total impresso no PDF é ${pdf.printedTotal}, mas a soma das linhas dá ${pdf.sum}. O painel usa o número de cada linha.`);
   }
-  return { hash, countedAt, state, catalog, plan, warnings, sum: pdf.sum };
+  return { kind: pdf.kind, hash, countedAt, state, catalog, plan, warnings, sum: pdf.sum };
 }
 
 async function preview(request: StockTaskRequest): Promise<StockPreview> {
@@ -76,12 +83,13 @@ async function preview(request: StockTaskRequest): Promise<StockPreview> {
 
 async function apply(request: StockTaskRequest): Promise<StockResult> {
   return withDatabaseMaintenanceLock(resolveSqliteDatabasePath(), async () => {
-    const { hash, countedAt, state, catalog, plan } = await prepare(request);
+    const { kind, hash, countedAt, state, catalog, plan } = await prepare(request);
     if (plan.fingerprint !== request.fingerprint) {
       throw new StockListError('O estoque mudou enquanto você conferia. Nada foi alterado. O painel vai reler o PDF; confira e confirme de novo.', 'changed');
     }
     const { changes, creations, links, skipped } = resolveStockPlan(plan, request.decisions ?? [], catalog);
     const writes = changes.filter(change => change.from !== change.to);
+    const priced = changes.filter(change => change.ten);
     const reason = `Contagem do estoque em ${countedAt.toLocaleDateString('pt-BR')} (PDF)`;
     await prisma.$transaction(async tx => {
       const user = await userRepository.upsertByPhone(PANEL_USER.phone, PANEL_USER.name, tx);
@@ -95,21 +103,29 @@ async function apply(request: StockTaskRequest): Promise<StockResult> {
         if (updated.count !== 1) throw new Error('Stock changed during the update.');
         await record(productId, from, to);
       }
+      for (const { productId, ten } of priced) {
+        await tx.product.update({ where: { id: productId }, data: { tenInstallmentPrice: ten } });
+      }
       for (const { name: _name, ...data } of creations) {
-        const product = await tx.product.create({ data: { ...data, category: ProductCategory.TIRE } });
+        const product = await tx.product.create({ data });
         if (data.stock) await record(product.id, 0, data.stock);
       }
     }, { timeout: 120_000, maxWait: 10_000 });
 
     let remembered = true;
     try {
-      const next: State = { names: { ...state.names, ...links }, last: { hash, countedAt: countedAt.toISOString(), appliedAt: new Date().toISOString() } };
+      const applied = { hash, countedAt: countedAt.toISOString(), appliedAt: new Date().toISOString() };
+      const next: State = { ...state, names: { ...state.names, ...links },
+        ...(kind === 'tires' ? { last: applied } : { others: { ...state.others, [kind]: applied } }) };
       await writeFile(`${STATE_FILE}.tmp`, JSON.stringify(next, null, 2), 'utf8');
       await rename(`${STATE_FILE}.tmp`, STATE_FILE);
     } catch { remembered = false; }
-    return { changed: writes.length, unchanged: changes.length - writes.length, created: creations.length, skipped, remembered };
+    return { changed: writes.length, unchanged: changes.length - writes.length, created: creations.length, priced: priced.length, skipped, remembered };
   });
 }
+
+const isKnownLocation = (location: string) => normalizeStockLocation(location) === location
+  && location.split(' / ').every(place => parseStockLocationChoice(place) === place);
 
 async function main(): Promise<unknown> {
   // Keep the worker protocol separate from library diagnostics.
@@ -118,7 +134,7 @@ async function main(): Promise<unknown> {
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
   const request = JSON.parse(Buffer.concat(chunks).toString('utf8')) as StockTaskRequest;
   for (const decision of request.decisions ?? []) {
-    if (decision.action === 'create' && decision.stockLocation !== null && !parseStockLocationChoice(decision.stockLocation)) {
+    if (decision.action === 'create' && decision.stockLocation !== null && !isKnownLocation(decision.stockLocation)) {
       throw new StockListError('Local de estoque inválido.');
     }
   }

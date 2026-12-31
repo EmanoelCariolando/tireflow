@@ -96,3 +96,9 @@ export function normalizeTireSize(input: string): string | null {
 
   return null;
 }
+
+export function normalizeMotorcycleReference(value: string): string | null {
+  return normalizeTireSize(value)
+    ?.replace(/^(\d{2,3}\/\d{2,3})(?:\/| R)/, '$1-')
+    .replace(/^(\d{1,2}\.\d)\.(?=\d{2}$)/, '$1-') ?? null;
+}

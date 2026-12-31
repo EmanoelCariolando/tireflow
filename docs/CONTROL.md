@@ -230,19 +230,25 @@ O dia e a hora vêm da data de criação do PDF e separam as vendas feitas depoi
 se a lista estava sem as últimas vendas. PDF sem essa data, ou feito em dia diferente do
 nome do arquivo, exige informar a hora.
 
-- Só pneus (categoria `TIRE`) reconhecidos com certeza entram sozinhos. Nome não
+- O painel reconhece a lista pelo próprio PDF e só mexe nos produtos dela: pneus (`PNEUS E
+  RODAS`), pneus de moto (`PNEUS MOTOS`) ou câmaras e protetores (`CAMARAS`). Cada uma
+  guarda a sua última contagem. Baterias e recapados ainda não entram pelo painel.
+- Loja que ainda não tem aquele tipo: os produtos vão para **Produtos novos**, já marcados
+  para cadastrar, e basta conferir. O local (`CG/P.MAIS`, `W3`) vem do PDF.
+- Só produtos reconhecidos com certeza entram sozinhos. Nome não
   reconhecido, venda pendente aberta ou lançamento depois da contagem exigem decisão;
   o botão de gravar fica travado enquanto faltar alguma.
-- Pneu novo: **cadastrar** (medida, nome e, se a loja usa, local; preços do PDF),
+- Produto novo parecido com outro: **cadastrar** (medida, nome e, se a loja usa, local; preços do PDF),
   **é um destes que já existem** (a ligação fica guardada) ou **não mexer**.
 - Linha ilegível, conta que não fecha, pneu repetido, desativado ou duas linhas no mesmo
-  produto ficam de fora. Produto ausente do PDF nunca é zerado.
+  produto ficam de fora. Em moto e câmaras, conta que não fecha pede decisão. Produto ausente do PDF nunca é zerado.
 - São recusados: outro formato de PDF, lista de outra loja, contagem no futuro ou
   anterior à última aplicada, e PDF com menos da metade dos pneus reconhecida.
 - Ao confirmar: bot para, backup verificado, gravação em uma única transação, bot volta
   ao estado anterior. Se o estoque mudou durante a conferência, nada é gravado.
 - Cada mudança vira `ADJUSTMENT` do usuário `Painel TireFlow`, que aparece nos relatórios
   de movimentação. Vendas, comissões, preços, fotos e locais existentes não mudam.
+- Única exceção: pneu sem 10X cadastrado ganha o 10X da lista, se o preço à vista for igual.
 - Ligações de nomes e a última contagem ficam em `data/stock-list-state.json` (por loja).
 - Desativado no modo `--local`, que não faz backup.
 

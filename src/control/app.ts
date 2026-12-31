@@ -56,7 +56,7 @@ export function createController(dependencies: ControllerDependencies) {
             createBackup: async () => { backup = await dependencies.backup('create'); backupCheckedAt = Date.now(); return backup; },
           });
           stockRequest = null;
-          const message = `Estoque atualizado: ${result.changed} pneus alterados, ${result.created} cadastrados, ${result.unchanged} já estavam certos e ${result.skipped} ficaram de fora.` +
+          const message = `Estoque atualizado: ${result.changed} produtos alterados, ${result.created} cadastrados, ${result.priced ? `${result.priced} ganharam o preço 10X, ` : ''}${result.unchanged} já estavam certos e ${result.skipped} ficaram de fora.` +
             (result.remembered ? '' : ' As ligações de nomes não foram guardadas para a próxima vez.') +
             (result.startFailed ? ' O bot não religou sozinho: clique em Iniciar.' : '');
           record(message, true);

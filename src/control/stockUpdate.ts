@@ -21,7 +21,7 @@ export interface StockPreview extends StockPlan {
   unitName: string;
   locations: boolean;
 }
-export interface StockResult { changed: number; unchanged: number; created: number; skipped: number; remembered: boolean }
+export interface StockResult { changed: number; unchanged: number; created: number; priced: number; skipped: number; remembered: boolean }
 export type StockTask = {
   (action: 'preview', request: StockTaskRequest): Promise<StockPreview>;
   (action: 'apply', request: StockTaskRequest): Promise<StockResult>;

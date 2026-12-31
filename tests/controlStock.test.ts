@@ -86,7 +86,7 @@ test('stock lists change only what was recognized or decided, in one transaction
   const add = (reference: string, description: string, stock: number, extra = {}) =>
     prisma.product.create({ data: { reference, description, stock, cashPrice: 200, creditPrice: 210, stockLocation: 'W3', ...extra } });
   const plain = await add('175/70 R13', 'IRIS ECORIS', 10);
-  const same = await add('175/70 R14', 'ONYX NY806', 4);
+  const same = await add('175/70 R14', 'ONYX NY806', 4, { tenInstallmentPrice: 230 });
   const busy = await add('185/65 R15', 'DYNAMO MH01', 6);
   const renamed = await add('195/55 R16', 'PANGEA 10 LONAS', 3);
   const twin = await add('205/55 R16', 'KUMHO KH27', 7);
@@ -146,12 +146,14 @@ test('stock lists change only what was recognized or decided, in one transaction
   assert.equal(await stockOf(renamed.id), 3, 'a refused list changes nothing');
 
   const result = await task('apply', approved);
-  assert.deepEqual(result, { changed: 2, unchanged: 10, created: 1, skipped: 3, remembered: true });
+  assert.deepEqual(result, { changed: 2, unchanged: 10, created: 1, priced: 11, skipped: 3, remembered: true });
   assert.deepEqual(await Promise.all([plain, same, busy, renamed, twin, inactive, absent].map(product => stockOf(product.id))), [8, 4, 6, 5, 7, 0, 5]);
   const created = await prisma.product.findFirstOrThrow({ where: { reference: '235/60 R18' } });
   assert.deepEqual([created.description, created.stock, created.stockLocation, Number(created.cashPrice), Number(created.creditPrice), Number(created.tenInstallmentPrice), created.category],
     ['MARCA NOVA HT', 4, 'CG', 500, 525, 546, 'TIRE']);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: plain.id } })).stockLocation, 'W3');
+  const ten = async (id: string) => Number((await prisma.product.findUniqueOrThrow({ where: { id } })).tenInstallmentPrice);
+  assert.deepEqual(await Promise.all([plain, same, twin].map(product => ten(product.id))), [218.4, 230, 0], 'only a missing 10X is filled, and only on recognized lines');
   const history = await prisma.movement.findMany({ where: { type: 'ADJUSTMENT' }, orderBy: { code: 'asc' } });
   assert.deepEqual(history.map(item => [item.previousStock, item.newStock, item.quantity]), [[10, 8, 2], [3, 5, 2], [0, 4, 4]]);
   assert.equal(await prisma.movement.count({ where: { type: 'SALE' } }), 1, 'sales, the base of commissions, stay untouched');
