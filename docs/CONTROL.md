@@ -169,7 +169,9 @@ na própria pasta, com o serviço NSSM, branch e origem Git daquela instalação
 1. Em **Verificar atualização**, confira o commit encontrado. A instalação deve estar
    na branch consultada, com arquivos versionados limpos e o GitHub acessível à conta
    que executa o painel. A conta deve poder controlar o NSSM e usar o npm do Node instalado.
-2. Clique em **Fazer backup e atualizar** e confirme o commit. O painel confere se o
+2. Se quiser, clique antes em **Fazer backup**: só cria a cópia, com o bot ligado, e mostra se ela
+   falha sem parar o atendimento. Depois clique em **Atualizar** e confirme o commit (a atualização
+   sempre faz a própria cópia com o bot parado, para nenhuma venda ficar fora dela). O painel confere se o
    commit continua disponível e se o histórico pode avançar sem merge ou reset.
 3. O painel para o bot se estiver online e cria um backup verificado do banco e das fotos.
    Depois aplica o commit, instala as dependências pelo lockfile, gera o Prisma Client,

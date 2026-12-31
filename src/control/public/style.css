@@ -171,6 +171,7 @@ main { margin-left: 240px; padding: 26px 28px 0; }
 .version-pills > span.has-update { border-color: #2c6a4c; background: #13251d; color: #9fe0bf; }
 .version-arrow { color: var(--faint); }
 .update-meta { grid-column: 1 / -1; display: flex; gap: 6px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.update-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .update-card .footnote, .update-progress, .update-changes { grid-column: 1 / -1; }
 .update-progress { padding: 16px; border: 1px solid #335a7e; border-radius: 8px; background: #162b40; }
 .update-progress[data-state="done"] { border-color: #2c6a4c; background: #13251d; }
@@ -281,7 +282,7 @@ dialog p { margin-bottom: 24px; color: #c3d0dd; font-size: 14px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr) 290px; }
   .control-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .update-card { grid-template-columns: minmax(0, 1fr); }
-  .update-button { justify-self: start; }
+  .update-buttons { justify-self: start; }
   .sync-status { display: none; }
 }
 @media (max-width: 950px) {
@@ -317,7 +318,8 @@ dialog p { margin-bottom: 24px; color: #c3d0dd; font-size: 14px; }
   .backup-summary { grid-template-columns: auto minmax(0, 1fr); }
   .backup-summary .badge { grid-column: 2; }
   .backup-button { max-width: none; }
-  .update-button { width: 100%; }
+  .update-buttons { width: 100%; }
+  .update-buttons .button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

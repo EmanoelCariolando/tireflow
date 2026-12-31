@@ -200,7 +200,7 @@ function showStatus(data) {
     : 'Commit não disponível';
   byId('update-blocked').hidden = updating;
   byId('update-blocked').textContent = data.updateBlocked || (data.update?.available
-    ? 'O painel cria um backup verificado e instala o commit após sua confirmação.'
+    ? 'Fazer backup só guarda uma cópia, com o bot ligado. Atualizar desliga o bot por alguns minutos, guarda outra cópia e instala a versão nova.'
     : 'Consulte o GitHub para habilitar a instalação de um novo commit.');
   if (data.update) {
     byId('available-version').textContent = data.update.latest.slice(0, 10);
@@ -251,9 +251,9 @@ function renderLogs() {
 async function confirmAction(action, expectedCommit, subject) {
   const dialog = byId('confirm-dialog');
   const updating = action === 'apply-update';
-  byId('dialog-title').textContent = updating ? 'Fazer backup e atualizar o TireFlow?' : action === 'stop' ? 'Parar o TireFlow?' : 'Reiniciar o TireFlow?';
+  byId('dialog-title').textContent = updating ? 'Atualizar o TireFlow?' : action === 'stop' ? 'Parar o TireFlow?' : 'Reiniciar o TireFlow?';
   byId('dialog-description').textContent = updating
-    ? `Commit ${expectedCommit.slice(0, 10)}${subject ? ` — ${subject}` : ''}. O bot fica parado por alguns minutos. O painel faz o backup antes e mostra cada etapa.`
+    ? `Commit ${expectedCommit.slice(0, 10)}${subject ? ` — ${subject}` : ''}. O bot fica parado por alguns minutos. Com ele parado, o painel guarda uma cópia de segurança e só então instala.`
     : action === 'stop' ? 'O bot ficará indisponível até ser iniciado novamente. O painel continuará acessível.' : 'O atendimento pelo WhatsApp será interrompido durante o reinício. Aguarde a confirmação da conexão antes de retomar.';
   dialog.returnValue = '';
   return new Promise(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true }); dialog.showModal(); });
