@@ -50,8 +50,16 @@ function pdfCreatedAt(content) {
   return Number.isNaN(created.getTime()) ? null : created;
 }
 
+/** The day and time fields only show when the PDF cannot answer or the person wants to correct it. */
+function askMoment(ask, text, canFix = false) {
+  byId('stock-form').classList.toggle('ask-moment', ask);
+  byId('stock-moment').textContent = text;
+  byId('stock-fix').hidden = !canFix;
+}
+
 async function suggestMoment(file) {
   byId('stock-day').value = byId('stock-time').value = '';
+  askMoment(false, '');
   suggestDay(file.name);
   const created = pdfCreatedAt(new TextDecoder('latin1').decode(await file.arrayBuffer().catch(() => new ArrayBuffer(0))));
   // Another file or a typed time wins over a suggestion that arrives late.
@@ -61,12 +69,12 @@ async function suggestMoment(file) {
   const named = byId('stock-day').value;
   // A list printed on another day does not say when its sales stopped.
   if (!day || (named && named !== day)) {
-    byId('stock-moment').textContent = `${day ? 'Este PDF foi feito em outro dia' : 'Este PDF não traz a hora em que foi feito'}. Informe até que dia e hora as vendas estavam lançadas na lista.`;
+    askMoment(true, `${day ? 'Este PDF foi feito em outro dia' : 'Este PDF não traz a hora em que foi feito'}. Informe até que dia e hora as vendas estavam lançadas na lista.`);
     return;
   }
   byId('stock-day').value = day;
   byId('stock-time').value = `${pad(created.getHours())}:${pad(created.getMinutes())}`;
-  byId('stock-moment').textContent = 'Dia e hora preenchidos pelo PDF. Corrija só se a lista estava sem as últimas vendas.';
+  askMoment(false, `Lista feita em ${created.toLocaleDateString('pt-BR')} às ${byId('stock-time').value}. O que foi vendido depois disso é separado para você conferir.`, true);
 }
 
 async function readStock(message = '') {
@@ -317,6 +325,7 @@ async function applyStock() {
     clearStock();
     byId('stock-form').reset();
     stockUi.file = null;
+    askMoment(false, '');
     stockMessage(result.message, result.startFailed ? 'warning' : 'success');
   } catch (error) {
     stockMessage(error.message, 'error');
@@ -330,6 +339,11 @@ byId('stock-file').addEventListener('change', event => {
   clearStock();
   stockMessage('');
   if (stockUi.file) void suggestMoment(stockUi.file);
+  else askMoment(false, '');
+});
+byId('stock-fix').addEventListener('click', () => {
+  askMoment(true, 'Informe até que dia e hora as vendas estavam lançadas na lista.');
+  byId('stock-day').focus();
 });
 for (const id of ['stock-day', 'stock-time']) byId(id).addEventListener('change', clearStock);
 byId('stock-form').addEventListener('submit', event => { event.preventDefault(); if (!submitting) void readStock(); });

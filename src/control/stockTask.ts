@@ -69,6 +69,7 @@ async function prepare(request: StockTaskRequest) {
     warnings.push(`O PDF diz ${pdf.listDate.split('-').reverse().join('/')}, mas você informou outro dia para a contagem.`);
   }
   if (Date.now() - countedAt.getTime() > 7 * 86_400_000) warnings.push('A contagem tem mais de 7 dias. Confira se é a lista mais recente.');
+  if (pdf.kind === 'motorcycle') warnings.push('Este PDF não traz o preço 10X. O painel calculou: à vista + 9,2%.');
   if (pdf.printedTotal === null) warnings.push(`O PDF não mostra o total. Confira se ${pdf.sum} unidades é a soma certa da lista.`);
   else if (pdf.printedTotal !== pdf.sum) {
     warnings.push(`O total impresso no PDF é ${pdf.printedTotal}, mas a soma das linhas dá ${pdf.sum}. O painel usa o número de cada linha.`);

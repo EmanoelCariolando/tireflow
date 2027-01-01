@@ -228,9 +228,10 @@ tem limite de dois minutos, pois não adquire o bloqueio de criação.
 ## Atualizar estoque pelo PDF
 
 Em **Estoque**, escolha a lista mensal e clique em **Ler PDF**. A leitura não grava nada.
-O dia e a hora vêm da data de criação do PDF e separam as vendas feitas depois; corrija
-se a lista estava sem as últimas vendas. PDF sem essa data, ou feito em dia diferente do
-nome do arquivo, exige informar a hora.
+O dia e a hora vêm da data de criação do PDF e separam as vendas feitas depois. Os campos
+não aparecem: a tela só mostra quando a lista foi feita, com **Corrigir dia e hora** para o
+caso de ela estar sem as últimas vendas. PDF sem essa data, ou feito em dia diferente do
+nome do arquivo, abre os campos para informar.
 
 - O painel reconhece a lista pelo próprio PDF e só mexe nos produtos dela: pneus (`PNEUS E
   RODAS`), pneus de moto (`PNEUS MOTOS`) ou câmaras e protetores (`CAMARAS`). Cada uma
@@ -253,6 +254,8 @@ nome do arquivo, exige informar a hora.
 - Cada mudança vira `ADJUSTMENT` do usuário `Painel TireFlow`, que aparece nos relatórios
   de movimentação. Vendas, comissões, preços, fotos e locais existentes não mudam.
 - Única exceção: pneu sem 10X cadastrado ganha o 10X da lista, se o preço à vista for igual.
+- A lista de pneus de moto não traz o 10X: o painel calcula à vista + 9,2%, a mesma regra do bot,
+  e avisa na conferência. Câmaras e protetores continuam sem 10X.
 - Ligações de nomes e a última contagem ficam em `data/stock-list-state.json` (por loja).
 - Desativado no modo `--local`, que não faz backup.
 

@@ -1,4 +1,5 @@
 import { extractTextItems, type StructuredTextItem } from 'unpdf';
+import { calculateTenInstallmentPrice } from '../utils/productPricing.js';
 import { normalizeStockLocation } from '../utils/stockLocation.js';
 
 /** Each supplier list has its own layout and only touches its own categories. */
@@ -15,7 +16,7 @@ export interface StockPdfRow {
   page: number;
   name: string;
   category: StockCategory;
-  /** Null in the lists that have no 10 X column. */
+  /** The motorcycle list does not print it, so it is calculated; null for tubes and flaps. */
   tenInstallmentPrice: number | null;
   creditPrice: number;
   cashPrice: number;
@@ -125,9 +126,10 @@ function readLine(items: TextItem[], page: number, layout: Layout): { row: Stock
     if (kind === 'tires') problem = wrong;
     else doubt = `${wrong} Confira na prateleira.`;
   }
+  const ten = kind === 'tires' ? prices.ten ?? 0 : kind === 'motorcycle' ? calculateTenInstallmentPrice(prices.cash ?? 0) : null;
   return { row: {
     page, name: name || [...cells.values()].join(' '), left: counts.left ?? 0,
-    category: product?.[2] ?? 'TIRE', tenInstallmentPrice: kind === 'tires' ? prices.ten ?? 0 : null, creditPrice: prices.credit ?? 0, cashPrice: prices.cash ?? 0,
+    category: product?.[2] ?? 'TIRE', tenInstallmentPrice: ten, creditPrice: prices.credit ?? 0, cashPrice: prices.cash ?? 0,
     ...(layout === 'tires' ? {} : { stockLocation: readLocation(cells.get('location')) }),
     ...(problem ? { problem } : {}), ...(doubt ? { doubt } : {}),
   } };

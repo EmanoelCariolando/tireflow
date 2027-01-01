@@ -36,6 +36,9 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / tela do estoque esconde dia e hora quando o PDF já informa / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
+Decisão do usuário em 01/01: pneu de moto lido do PDF recebe 10X = à vista + 9,2%
+
 Agente / tarefa / data: Claude Code / painel lê a lista de pneus de carro de Monteiro / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
 Feito: stockPdf com o formato de Monteiro (10 X, local, ### no total, páginas de anotações)
 Conferido: PDF de 30/12 contra data/seed/monteiro_products.csv: 670 reconhecidos, 658 ganham 10X,

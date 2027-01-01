@@ -68,11 +68,17 @@ test('motorcycle tires and tubes enter a store that never had them, each with it
     [true, '110/90-17', 'M/C 60P MARCA (TRASEIRO)', 3, 'CG'], [true, '80/100-14', 'ST200', 0, null],
     [true, '90/90-18', 'MODELO CB015 M/C 57P', 2, 'W3'], [true, '2.75-17', 'M/C 47P', 0, null], [true, '90/90-18', 'CRUISER', 1, null],
   ]);
-  assert.deepEqual([first.currentStock, first.sum, first.absent, first.warnings], [0, 6, [], []], 'car tires are another list');
+  assert.deepEqual([first.currentStock, first.sum, first.absent, first.warnings], [0, 6, [], ['Este PDF não traz o preço 10X. O painel calculou: à vista + 9,2%.']], 'car tires are another list');
+  assert.deepEqual(first.rows.map(row => row.create!.tenInstallmentPrice), [315.59, 206.39, 163.8, 206.39, 162.71]);
   const registerAll = (plan: typeof first): StockTaskRequest['decisions'] => plan.rows.filter(row => row.create).map(({ index, create }) =>
     ({ index, action: 'create', reference: create!.reference, description: create!.description, stockLocation: create!.stockLocation }));
   assert.equal((await task('apply', { ...motorcycleRequest, fingerprint: first.fingerprint, decisions: registerAll(first) })).created, 5);
-  assert.equal(await prisma.product.count({ where: { category: 'MOTORCYCLE_TIRE', tenInstallmentPrice: null } }), 5);
+  const saved = await prisma.product.findFirstOrThrow({ where: { reference: '110/90-17' } });
+  assert.equal(Number(saved.tenInstallmentPrice), 315.59);
+  // Registered before the panel calculated it: reading the same list again offers the 10X.
+  await prisma.product.update({ where: { id: saved.id }, data: { tenInstallmentPrice: null } });
+  const offered = (await task('preview', motorcycleRequest)).rows.map(row => row.options[0]?.ten);
+  assert.deepEqual(offered, [315.59, undefined, undefined, undefined, undefined]);
 
   const tubes: Line[] = [
     ['CAM MOTO 18 80/100 MARCA', 20, 1, 10, 9, 'CG/P.MAIS'],
@@ -96,6 +102,7 @@ test('motorcycle tires and tubes enter a store that never had them, each with it
   await assert.rejects(() => task('apply', { ...tubesRequest, fingerprint: second.fingerprint, decisions: wrongPlace }), /Local de estoque inválido/);
   assert.deepEqual(await task('apply', { ...tubesRequest, fingerprint: second.fingerprint, decisions: registerAll(second) }),
     { changed: 0, unchanged: 0, created: 4, priced: 0, skipped: 1, remembered: true });
+  assert.equal(await prisma.product.count({ where: { category: { in: ['INNER_TUBE', 'MOTORCYCLE_INNER_TUBE', 'TIRE_FLAP'] }, tenInstallmentPrice: null } }), 4);
   const tube = await prisma.product.findFirstOrThrow({ where: { category: 'MOTORCYCLE_INNER_TUBE' } });
   assert.deepEqual([tube.description, tube.stock, tube.stockLocation, Number(tube.cashPrice), Number(tube.creditPrice)], ['CAM MOTO 18 80/100 MARCA', 9, 'CG / PMAIS', 20, 21.16]);
   assert.match(tube.reference, /^CAM-MOTO-18-80-100-MARCA-[0-9A-F]{8}$/);

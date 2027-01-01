@@ -108,8 +108,12 @@ main { margin-left: 240px; padding: 26px 28px 0; }
 
 /* Stock list */
 .stock-card { margin-bottom: 16px; }
-.stock-form { display: grid; grid-template-columns: minmax(0, 1fr) 170px 170px auto; align-items: end; gap: 12px; margin-bottom: 8px; }
+.stock-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-bottom: 8px; }
+.stock-form.ask-moment { grid-template-columns: minmax(0, 1fr) 170px 170px auto; }
 .stock-card label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.stock-form:not(.ask-moment) .stock-when { display: none; }
+.text-button { padding: 4px; border: 0; background: none; color: var(--blue); font: inherit; text-decoration: underline; cursor: pointer; }
+.text-button:focus-visible { outline: 2px solid #7ac7ff; outline-offset: 2px; }
 .stock-card input, .stock-card select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; color-scheme: dark; }
 .stock-card input[type="file"] { padding: 5px; }
 .stock-card input::file-selector-button { min-height: 28px; margin-right: 10px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: #253444; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
@@ -293,7 +297,7 @@ dialog p { margin-bottom: 24px; color: #c3d0dd; font-size: 14px; }
   .backup-button { max-width: 300px; }
 }
 @media (max-width: 700px) {
-  .stock-form, .stock-decision { grid-template-columns: minmax(0, 1fr); }
+  .stock-form, .stock-form.ask-moment, .stock-decision { grid-template-columns: minmax(0, 1fr); }
   .stock-decision .stock-value { text-align: left; }
   .health { flex-direction: column; align-items: stretch; padding: 16px; }
   .pairing-card { flex-direction: column; align-items: stretch; gap: 16px; }
