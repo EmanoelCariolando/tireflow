@@ -39,9 +39,14 @@ export interface StockPdf {
 
 // The supplier's spreadsheet always prints each column in the same place on the page.
 type Column = 'ten' | 'credit' | 'cash' | 'sold' | 'had' | 'entered' | 'left' | 'location';
-const LAYOUTS: Record<StockListKind, { nameEnd: number; columns: [Column, number, number][] }> = {
+/** Monteiro prints the tire list with other positions, a place column and no "PNEUS E RODAS". */
+type Layout = StockListKind | 'tiresWithPlace';
+const kindOf = (layout: Layout): StockListKind => layout === 'tiresWithPlace' ? 'tires' : layout;
+const LAYOUTS: Record<Layout, { nameEnd: number; columns: [Column, number, number][] }> = {
   tires: { nameEnd: 300, columns: [['ten', 315, 375], ['credit', 375, 433], ['cash', 433, 488],
     ['sold', 488, 508], ['had', 508, 530], ['entered', 530, 556], ['left', 556, 620]] },
+  tiresWithPlace: { nameEnd: 270, columns: [['ten', 270, 325], ['credit', 325, 378], ['cash', 378, 430],
+    ['sold', 430, 452], ['had', 452, 474], ['left', 494, 518], ['location', 518, 560]] },
   motorcycle: { nameEnd: 360, columns: [['credit', 360, 404], ['cash', 404, 446],
     ['sold', 446, 464], ['had', 464, 484], ['left', 484, 525], ['location', 525, 600]] },
   tubes: { nameEnd: 259, columns: [['credit', 259, 303], ['cash', 303, 345],
@@ -73,8 +78,9 @@ function groupLines(items: TextItem[]): TextItem[][] {
   return lines;
 }
 
-function readLine(items: TextItem[], page: number, kind: StockListKind): { row: StockPdfRow } | { total: number } | { title: string } | null {
-  const { nameEnd, columns } = LAYOUTS[kind];
+function readLine(items: TextItem[], page: number, layout: Layout): { row: StockPdfRow } | { total: number } | { title: string } | null {
+  const { nameEnd, columns } = LAYOUTS[layout];
+  const kind = kindOf(layout);
   const names: string[] = [];
   const cells = new Map<Column, string>();
   let misplaced = false;
@@ -82,15 +88,17 @@ function readLine(items: TextItem[], page: number, kind: StockListKind): { row: 
     const text = item.str.trim();
     if (item.x < nameEnd) { names.push(text); continue; }
     // These lists print a dash where a price or place is empty.
-    if (kind !== 'tires' && text === '-') continue;
+    if (layout !== 'tires' && text === '-') continue;
     const center = item.x + item.width / 2;
     const column = columns.find(([, from, to]) => center >= from && center < to)?.[0];
     if (!column || cells.has(column)) misplaced = true;
     else cells.set(column, text);
   }
   const printed = names.join(' ').replace(/\s+/g, ' ');
-  if (/^PNEUS E RODAS$/i.test(printed)) return null;
-  if (!cells.size && !misplaced && (kind === 'tires' ? /ATUALIZAD[OA]/i : TITLES.find(([type]) => type === kind)![1]).test(printed)) return { title: printed };
+  if (/^(PNEUS E )?RODAS$/i.test(printed)) return null;
+  const titled = layout === 'tires' ? /ATUALIZAD[OA]/i : layout === 'tiresWithPlace' ? /^\D+ \d{2}\/\d{2}\/(\d{4}|\d{2})$/ : TITLES.find(([type]) => type === kind)![1];
+  if (!cells.size && !misplaced && titled.test(printed)) return { title: printed };
+  if (layout === 'tiresWithPlace' && !printed && money(cells.get('cash')) === null && money(cells.get('left')) === null) return null;
   const total = money(cells.get('left'));
   if (!printed && cells.size === 1 && total !== null) return { total };
 
@@ -120,24 +128,29 @@ function readLine(items: TextItem[], page: number, kind: StockListKind): { row: 
   return { row: {
     page, name: name || [...cells.values()].join(' '), left: counts.left ?? 0,
     category: product?.[2] ?? 'TIRE', tenInstallmentPrice: kind === 'tires' ? prices.ten ?? 0 : null, creditPrice: prices.credit ?? 0, cashPrice: prices.cash ?? 0,
-    ...(kind === 'tires' ? {} : { stockLocation: readLocation(cells.get('location')) }),
+    ...(layout === 'tires' ? {} : { stockLocation: readLocation(cells.get('location')) }),
     ...(problem ? { problem } : {}), ...(doubt ? { doubt } : {}),
   } };
 }
 
 export function parseStockPages(pages: TextItem[][]): StockPdf {
   const header = pages[0]?.map(item => item.str.trim().toUpperCase()) ?? [];
-  const kind = ['PNEUS E RODAS', '10 X', '6 X', 'A VISTA'].every(title => header.includes(title)) ? 'tires'
+  const layout: Layout | undefined = ['10 X', '6 X', 'A VISTA'].every(title => header.includes(title))
+    ? header.includes('PNEUS E RODAS') ? 'tires' : 'tiresWithPlace'
     : TITLES.find(([, pattern]) => header.some(text => !/^(PNEU MT|CAM)\b/.test(text) && pattern.test(text)))?.[0];
-  if (!kind) {
+  if (!layout) {
     throw new StockListError('Este PDF não é uma lista de pneus, pneus de moto ou câmaras no padrão conhecido. Nada foi alterado.');
   }
+  const kind = kindOf(layout);
   const rows: StockPdfRow[] = [];
   let printedTotal: number | null = null;
   let title = '';
+  const [, cashFrom, cashTo] = LAYOUTS[layout].columns.find(([column]) => column === 'cash')!;
   pages.forEach((items, index) => {
+    // The spreadsheet's side notes come out as extra pages, without any price.
+    if (layout === 'tiresWithPlace' && !items.some(item => item.x >= cashFrom && item.x < cashTo && money(item.str.trim()) !== null)) return;
     for (const line of groupLines(items)) {
-      const read = readLine(line, index + 1, kind);
+      const read = readLine(line, index + 1, layout);
       if (!read) continue;
       if ('total' in read) printedTotal = read.total;
       else if ('title' in read) title = read.title;

@@ -36,6 +36,12 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / painel lê a lista de pneus de carro de Monteiro / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
+Feito: stockPdf com o formato de Monteiro (10 X, local, ### no total, páginas de anotações)
+Conferido: PDF de 30/12 contra data/seed/monteiro_products.csv: 670 reconhecidos, 658 ganham 10X,
+  12 não ganham porque o à vista difere. O cadastro real da loja pode ter mudado desde o seed
+Monteiro atualizado para 7b7bed4 em 31/12, com backup; falta confirmar bot ligado
+
 Agente / tarefa / data: Claude Code / backup da noite travado em Monteiro / 31/12/2026 (commit e push autorizados pelo usuário em 31/12)
 Causa: run-scheduled-backup.ps1 usava 2>&1 sob ErrorActionPreference Stop; no PowerShell 5.1 o primeiro
   aviso (stderr) matava o node no meio e a trava ficava. A retenção avisa sobre cópias anteriores a uma

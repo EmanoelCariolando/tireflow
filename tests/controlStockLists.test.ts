@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import PDFDocument from 'pdfkit';
+import { readStockPdf } from '../src/control/stockPdf.js';
 import { createStockTask, type StockTaskRequest } from '../src/control/stockUpdate.js';
 
 type Line = [name: string, cash: number | null, sold: number | '', had: number | '', left: number | '', place?: string];
@@ -41,11 +42,15 @@ test('motorcycle tires and tubes enter a store that never had them, each with it
   process.env.DATABASE_URL = `file:${database.replaceAll('\\', '/')}`;
   process.env.BRANCH_NAME = 'ATC PNEUS MONTEIRO';
   execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { env: process.env, stdio: 'pipe' });
+  // controlStock.test runs at the same time; each needs its own data/stock-list-state.json.
+  const installation = path.resolve('stock-kinds');
+  await cp('src', path.join(installation, 'src'), { recursive: true });
+  await mkdir(path.join(installation, 'data'));
   const { prisma } = await import('../src/database/prisma.js');
-  t.after(async () => { await prisma.$disconnect(); await rm(path.resolve('data/stock-list-state.json'), { force: true }); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await prisma.$disconnect(); await rm(installation, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); });
   const tire = await prisma.product.create({ data: { reference: '90/90 R18', description: 'CRUISER', stock: 9, cashPrice: 1, creditPrice: 1 } });
 
-  const task = createStockTask(process.cwd(), path.resolve('src/control/stockTask.ts'), ['--import', 'tsx']);
+  const task = createStockTask(process.cwd(), path.join(installation, 'src/control/stockTask.ts'), ['--import', 'tsx']);
   const later = new Date(Date.now() - 3_600_000);
   const request = (pdf: string, minutes = 0, fileName = 'PNEUS MONTEIRO 30.12.26.pdf'): StockTaskRequest =>
     ({ pdf, fileName, countedAt: new Date(later.getTime() - minutes * 60_000).toISOString(), countedDay: '2026-12-30' });
@@ -103,4 +108,40 @@ test('motorcycle tires and tubes enter a store that never had them, each with it
   await assert.rejects(async () => task('preview', request(await pdfWith('motorcycle', 'PNEUS MOTOS CONGO 30/12/2026', motorcycles, 6), 0, 'MOTOS.pdf')), /loja CONGO/);
   await assert.rejects(async () => task('preview', request(await pdfWith('motorcycle', 'PNEUS MOTOS 30/12/2026', Array.from({ length: 8 }, (_, i) => [`PNEU MT 21 90/90/21 OUTRO ${i}`, 9, '', 1, 1]), 8))), /Só 0 de 8/);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: tire.id } })).stock, 9);
+});
+
+test('the Monteiro tire list is read with its 10 X price, place and side notes', async () => {
+  const doc = new PDFDocument({ size: [612, 842], margin: 0 });
+  const chunks: Buffer[] = [];
+  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>(resolve => doc.on('end', resolve));
+  doc.fontSize(8);
+  const centers = [300, 354, 410, 442, 464, 507, 536];
+  const line = (y: number, name: string, ...cells: string[]) => {
+    if (name) doc.text(name, 5, y, { lineBreak: false });
+    cells.forEach((text, column) => text && doc.text(text, centers[column]! - doc.widthOfString(text) / 2, y, { lineBreak: false }));
+  };
+  doc.text('MONTEIRO 30/12/2026', 208, 20, { lineBreak: false });
+  line(40, '', '10 X', '6 X', 'A VISTA');
+  line(56, 'P13 165/70/13 ECOIRIS', '337,43', '324,45', '309,00', '3', '5', '2', 'CG');
+  line(72, 'P17.5 215/75/17.5 DIRECIONAL ROADX RH 621', '1.090,91', '1.048,95', '999,00', '', '4', '4', 'P.MAIS');
+  line(88, 'P18 265/60/18 ATLAS TIRE AT760 114H', '-', '-', '', '', '', '0');
+  line(104, 'P15 195/65/15 CONTA ERRADA', '337,43', '324,45', '309,00', '1', '5', '5');
+  line(120, 'RODAS');
+  line(136, 'RODA 22.5X7.50 8 FUROS SPM', '763,31', '733,95', '699,00', '', '4', '4', 'W3');
+  line(152, '', '', '', '', '', '', '0');
+  line(168, '', '', '', '', '', '', '###');
+  doc.addPage().fontSize(8);
+  for (const [text, x] of [['-', 54], ['4', 198], ['4', 277], ['27/05/2024', 320], ['NOVO', 377]] as const) doc.text(text, x, 40, { lineBreak: false });
+  doc.end();
+  await done;
+  const pdf = await readStockPdf(new Uint8Array(Buffer.concat(chunks)));
+  assert.deepEqual([pdf.kind, pdf.listDate, pdf.title, pdf.printedTotal], ['tires', '2026-12-30', 'MONTEIRO 30/12/2026', null]);
+  assert.deepEqual(pdf.rows.map(row => [row.name, row.tenInstallmentPrice, row.creditPrice, row.cashPrice, row.left, row.stockLocation, !!row.problem]), [
+    ['165/70/13 ECOIRIS', 337.43, 324.45, 309, 2, 'CG', false],
+    ['215/75/17.5 DIRECIONAL ROADX RH 621', 1090.91, 1048.95, 999, 4, 'PMAIS', false],
+    ['265/60/18 ATLAS TIRE AT760 114H', 0, 0, 0, 0, null, true],
+    ['195/65/15 CONTA ERRADA', 337.43, 324.45, 309, 5, null, true],
+    ['RODA 22.5X7.50 8 FUROS SPM', 763.31, 733.95, 699, 4, 'W3', false],
+  ]);
 });

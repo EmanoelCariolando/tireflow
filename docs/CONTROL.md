@@ -235,6 +235,8 @@ nome do arquivo, exige informar a hora.
 - O painel reconhece a lista pelo próprio PDF e só mexe nos produtos dela: pneus (`PNEUS E
   RODAS`), pneus de moto (`PNEUS MOTOS`) ou câmaras e protetores (`CAMARAS`). Cada uma
   guarda a sua última contagem. Baterias e recapados ainda não entram pelo painel.
+- A lista de pneus de Monteiro (`MONTEIRO dd/mm/aaaa`, com local e sem `PNEUS E RODAS`) também é
+  lida; as páginas de anotações no fim são ignoradas. Sem total legível, o painel pede para conferir a soma.
 - Loja que ainda não tem aquele tipo: os produtos vão para **Produtos novos**, já marcados
   para cadastrar, e basta conferir. O local (`CG/P.MAIS`, `W3`) vem do PDF.
 - Só produtos reconhecidos com certeza entram sozinhos. Nome não
