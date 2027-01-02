@@ -36,6 +36,9 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / conferência do estoque esconde produto já escolhido em outra linha / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
+Monteiro: lista de carro de 30/12 em conferência no painel da loja, ainda não confirmada
+
 Agente / tarefa / data: Claude Code / bot avisa o grupo das novidades após atualizar / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
 Feito: groupNewsCatalog (textos) e groupNewsService (08:00 às 20:00, cada novidade uma vez por loja;
   estado em data/group-news-state.json). Não testado no WhatsApp real

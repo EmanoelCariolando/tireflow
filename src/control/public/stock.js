@@ -159,6 +159,25 @@ function freshLine(row) {
   return line;
 }
 
+/** A product linked to one line leaves the other lines until that choice changes. */
+function hideTakenProducts() {
+  const { rows } = stockUi.plan;
+  const taken = new Map();
+  for (const [index, { value }] of stockUi.choices) {
+    const option = value && rows[index].options[Number(value)];
+    if (option) taken.set(option.productId, index);
+  }
+  for (const line of byId('stock-groups').querySelectorAll('[data-stock-row]')) {
+    const index = Number(line.dataset.stockRow);
+    for (const item of line.querySelectorAll('.stock-choice > select option')) {
+      const owner = taken.get(rows[index].options[Number(item.value || NaN)]?.productId);
+      item.hidden = item.disabled = owner !== undefined && owner !== index;
+    }
+    const group = line.querySelector('optgroup');
+    if (group) group.hidden = [...group.children].every(item => item.hidden);
+  }
+}
+
 function decisionLine(row) {
   const line = element('li', 'stock-line stock-decision');
   line.dataset.stockRow = row.index;
@@ -208,6 +227,7 @@ function decisionLine(row) {
     if (!select.value) stockUi.choices.delete(row.index);
     else stockUi.choices.set(row.index, { value: select.value,
       ...Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value])) });
+    hideTakenProducts();
     updateStockSummary();
   };
   const kept = stockUi.choices.get(row.index);
@@ -272,6 +292,7 @@ function renderStock() {
     stockGroup('Já estão certos', 'A quantidade não muda.', same, false, row => stockLine(row.options[0].label, row.options[0].ten ? `Ganha o preço 10X: ${reais(row.options[0].ten)}` : '', units(row.left))),
     stockGroup('Estão no cadastro, mas não no PDF', 'Ficam como estão. Confira se algum acabou.', absent, false, product => stockLine(product.label, '', units(product.stock))),
   ].filter(Boolean));
+  hideTakenProducts();
   byId('stock-review').hidden = false;
   updateStockSummary();
 }
