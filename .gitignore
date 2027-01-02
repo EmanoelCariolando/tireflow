@@ -40,6 +40,7 @@ data/*.db
 data/*.db-*
 data/daily-report-state.json
 data/daily-tips-state.json*
+data/group-news-state.json*
 data/stock-report-state.json*
 data/stock-list-state.json*
 data/boss-pending-state.json*

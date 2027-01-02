@@ -96,6 +96,10 @@ do escopo que o usuário solicitar; ler um procedimento não autoriza executá-l
   o que ainda não estiver em `docs/`/Git. Responder pelo próprio projeto o que for
   verificável; perguntar só decisões do usuário. Sem instalar ferramentas ausentes
   (ex.: `gh`, NSSM) até novo pedido; usar os recursos existentes.
+- **Pedido de 01/01/2027:** depois de uma atualização, o bot avisa o grupo do que mudou, só com
+  o que quem está no grupo percebe nas mensagens. Toda mudança assim ganha uma linha simples em
+  `src/services/groupNewsCatalog.ts`, no mesmo commit. Mudança interna, do painel, de backup, de
+  segurança ou vista só pelo dono/patrão **não** entra; sem linha nova, o bot não avisa nada.
 - **AGENTS.md existente:** Codex coordena a assistência de Hermes e verifica suas
   sugestões; contexto sanitizado, execução restrita e aprovação pontual externa.
 - **Instruções globais locais do Claude, consultadas em 14/12:** localizar antes de

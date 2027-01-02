@@ -4,6 +4,7 @@ import { handleIncomingMessage } from './whatsapp/messageHandler.js';
 import { startDailyReportScheduler, stopDailyReportScheduler } from './services/dailyReportScheduler.js';
 import { startMonthlyReportScheduler, stopMonthlyReportScheduler } from './services/monthlyReportScheduler.js';
 import { startDailyTipsScheduler, stopDailyTipsScheduler } from './services/dailyTipsScheduler.js';
+import { startGroupNewsScheduler, stopGroupNewsScheduler } from './services/groupNewsService.js';
 import { startPurchaseSuggestionScheduler, stopPurchaseSuggestionScheduler } from './services/purchaseSuggestionService.js';
 import { warmUpNotificationTargets } from './services/notificationService.js';
 import env from './config/env.js';
@@ -110,6 +111,7 @@ async function main(): Promise<void> {
     startPendingSaleReminderScheduler();
     startDailyTipsScheduler();
     startPurchaseSuggestionScheduler();
+    startGroupNewsScheduler();
     startHealthMonitor();
     scheduleStartupRecoveryReset();
 
@@ -134,6 +136,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     stopPendingSaleReminderScheduler();
     stopDailyTipsScheduler();
     stopPurchaseSuggestionScheduler();
+    stopGroupNewsScheduler();
     stopHealthMonitor();
     await stopWhatsAppClient();
   } catch (error) {

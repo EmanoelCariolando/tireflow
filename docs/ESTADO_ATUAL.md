@@ -36,6 +36,10 @@ Backup de instruções, criado antes da edição e conferido por SHA-256:
 ## Trabalho em andamento
 
 ```text
+Agente / tarefa / data: Claude Code / bot avisa o grupo das novidades após atualizar / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
+Feito: groupNewsCatalog (textos) e groupNewsService (08:00 às 20:00, cada novidade uma vez por loja;
+  estado em data/group-news-state.json). Não testado no WhatsApp real
+
 Agente / tarefa / data: Claude Code / tela do estoque esconde dia e hora quando o PDF já informa / 01/01/2027 (commit e push autorizados pelo usuário em 01/01)
 Decisão do usuário em 01/01: pneu de moto lido do PDF recebe 10X = à vista + 9,2%
 
